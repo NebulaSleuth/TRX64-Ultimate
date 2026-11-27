@@ -26,6 +26,10 @@ module c64_core #(
     // overlay, DolphinDOS ROM and IEC disconnect off; cartridge (bit 11) when
     // the app has set a cartridge type. Bit 0 = 1: 8521 CIAs, 0: 6526.
     parameter [15:0] C64_FLAGS = 16'b0000_0001_0011_1111,
+    parameter        VICX_VRAM_BITS = 17,
+    parameter        VICX_FEAT = 31,            // VIC-X: CAP_FEAT and CAP_BLIT (c64_top.v)
+    parameter        VICX_BLIT = 31,
+    parameter        VICX_INFLIGHT = 2,       // VIC-X: log2 of its VRAM bytes (block RAM)
     parameter        SLOT_EN = 1,               // the real expansion port (slot_port.v); 0: idle
     parameter [22:0] TURBO_HOLD = 23'h400000    // T29: 2^22 PHI2 cycles at normal speed after a reset
 ) (
@@ -83,6 +87,27 @@ module c64_core #(
     output wire [3:0] pix_color,            // VIC native pixel stream (clk)
     output wire [9:0] pix_x,
     output wire [8:0] pix_y,
+    output wire [23:0] vx_rgb,              // VIC-X: the picture after VIC-X, with its raster position (clk)
+    output wire [9:0] vx_x,
+    output wire [8:0] vx_y,
+    // VIC-X's memory (cores/vicx/vicx_mem.v) towards the DDR2 (designs/c64_basic/vicx_ddr.v, ui_clk): a toggle each way
+    output wire [1:0]   vxm_req_tgl,
+    output wire         vxm_we,
+    output wire [22:0]  vxm_unit0, vxm_unit1,
+    output wire [1:0]   vxm_half,
+    output wire [2:0]   vxm_widx,
+    output wire [15:0]  vxm_wdata,
+    output wire [1:0]   vxm_be,
+    input  wire [1:0]   vxm_done_tgl,
+    input  wire [63:0]  vxm_rdata0, vxm_rdata1,
+    // ... and towards the C64's RAM (designs/c64_basic/vicx_c64ram.v, the second port of c64_mem), for the DMA engine
+    output wire         vxc_req_tgl,
+    output wire         vxc_we,
+    output wire [15:0]  vxc_addr,
+    output wire [15:0]  vxc_wdata,
+    output wire [1:0]   vxc_be,
+    input  wire         vxc_done_tgl,
+    input  wire [63:0]  vxc_rdata,
     output wire [4:0] leds,
     input  wire [63:0] keys,                // board keyboard (clk), col*8 + row
     input  wire [4:0] joy1, joy2,           // up, down, left, right, fire (clk)
@@ -541,7 +566,7 @@ module c64_core #(
     c64_top #(
         .C1541_EXTERNAL_ROM(0),
         .C1541(0),                          // the app's drive is outside (iec_bus.v)
-        .TURBO_HOLD(TURBO_HOLD),
+        .TURBO_HOLD(TURBO_HOLD), .VICX_VRAM_BITS(VICX_VRAM_BITS), .VICX_FEAT(VICX_FEAT), .VICX_BLIT(VICX_BLIT), .VICX_INFLIGHT(VICX_INFLIGHT),
         .SYS_CLK_FREQUENCY(31_527_778),
         .TMDS_CLK_FREQUENCY(27_586_806)
     ) c64 (
@@ -600,7 +625,12 @@ module c64_core #(
 
         .kbd_overlay_pulse(), .kbd_reset_pulse(), .kbd_tape_play_pulse(),
 
-        .vic_pix_color(pix_color), .vic_pix_x(pix_x), .vic_pix_y(pix_y),
+        .vic_pix_color(pix_color), .vic_pix_x(pix_x), .vic_pix_y(pix_y), .vx_pix_rgb(vx_rgb), .vx_pix_x(vx_x), .vx_pix_y(vx_y),
+        .vxm_req_tgl(vxm_req_tgl), .vxm_we(vxm_we), .vxm_unit0(vxm_unit0), .vxm_unit1(vxm_unit1), .vxm_half(vxm_half),
+        .vxm_widx(vxm_widx), .vxm_wdata(vxm_wdata), .vxm_be(vxm_be),
+        .vxm_done_tgl(vxm_done_tgl), .vxm_rdata0(vxm_rdata0), .vxm_rdata1(vxm_rdata1),
+        .vxc_req_tgl(vxc_req_tgl), .vxc_we(vxc_we), .vxc_addr(vxc_addr), .vxc_wdata(vxc_wdata), .vxc_be(vxc_be),
+        .vxc_done_tgl(vxc_done_tgl), .vxc_rdata(vxc_rdata),
 
         .ext_keys(keys), .ext_joy1(joy1), .ext_joy2(joy2), .ext_restore(restore),
         .ext_audio_sample_en(audio_sample_en), .audio_word_0(audio_l), .audio_word_1(audio_r),

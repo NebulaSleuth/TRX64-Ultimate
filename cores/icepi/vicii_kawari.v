@@ -108,6 +108,9 @@ module vicii_kawari #(
   output [3:0] pix_color,
   output [9:0] pix_x,
   output [8:0] pix_y,
+  output pix_border,   // VIC-X: see vicii.v
+  output pix_bg,
+  output pix_ce,
   // $D000-$D02F as a read returns them, without side effects (state bus)
   output [383:0] sb_regs,
   output         snap_ok        // the VIC part of the frame snap condition (c64_core.v)
@@ -287,6 +290,9 @@ vicii vic_inst (
   .pix_color(pix_color),
   .pix_x(pix_x),
   .pix_y(pix_y),
+  .pix_border(pix_border),
+  .pix_bg(pix_bg),
+  .pix_ce(pix_ce),
   .sb_regs(sb_regs),
   .snap_ok(snap_ok)
 );

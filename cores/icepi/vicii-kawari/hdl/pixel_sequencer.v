@@ -51,6 +51,9 @@ module pixel_sequencer(
            input vborder,
            output reg is_background_pixel0,
            output reg [3:0] pixel_color1,
+           // VIC-X: with pixel_color1, the pixel is the border / was drawn from $D021 (b0c, no sprite over it)
+           output reg pixel_border1,
+           output reg pixel_bg1,
 `ifdef HIRES_MODES
            // Added to let low res sprites 'shine through' to hires sequencer.
            // Easy hack to get sprites on hires modes (with limitations). This
@@ -273,34 +276,36 @@ begin
 `ifdef PIXEL_LOG
         $display("PV:%02x FROM %02x", pixel_value, pixels_shifting);
 `endif
+        pixel_border1 = main_border_stage0;
+        pixel_bg1 = 1'b0;
         if (main_border_stage0)
             pixel_color1 = ec_d2;
         else begin
             case (pixel_value[4:2])
                 `MODE_STANDARD_CHAR:
-                    pixel_color1 = pixel_value[1] ? char_shifting[11:8]:b0c_d2;
+                    begin pixel_color1 = pixel_value[1] ? char_shifting[11:8]:b0c_d2; pixel_bg1 = !pixel_value[1]; end
                 `MODE_MULTICOLOR_CHAR:
                     if (char_shifting[11])
                     case (pixel_value[1:0])
-                        2'b00: pixel_color1 = b0c_d2;
+                        2'b00: begin pixel_color1 = b0c_d2; pixel_bg1 = 1'b1; end
                         2'b01: pixel_color1 = b1c_d2;
                         2'b10: pixel_color1 = b2c_d2;
                         2'b11: pixel_color1 = {1'b0, char_shifting[10:8]};
                     endcase
                     else
-                        pixel_color1 = pixel_value[1] ? {1'b0,char_shifting[10:8]}:b0c_d2;
+                        begin pixel_color1 = pixel_value[1] ? {1'b0,char_shifting[10:8]}:b0c_d2; pixel_bg1 = !pixel_value[1]; end
                 `MODE_STANDARD_BITMAP:
                     pixel_color1 = pixel_value[1] ? char_shifting[7:4]:char_shifting[3:0];
                 `MODE_MULTICOLOR_BITMAP:
                 case (pixel_value[1:0])
-                    2'b00: pixel_color1 = b0c_d2;
+                    2'b00: begin pixel_color1 = b0c_d2; pixel_bg1 = 1'b1; end
                     2'b01: pixel_color1 = char_shifting[7:4];
                     2'b10: pixel_color1 = char_shifting[3:0];
                     2'b11: pixel_color1 = char_shifting[11:8];
                 endcase
                 `MODE_EXTENDED_BG_COLOR:
                 case ({pixel_value[1], char_shifting[7:6]})
-                    3'b000: pixel_color1 = b0c_d2;
+                    3'b000: begin pixel_color1 = b0c_d2; pixel_bg1 = 1'b1; end
                     3'b001: pixel_color1 = b1c_d2;
                     3'b010: pixel_color1 = b2c_d2;
                     3'b011: pixel_color1 = b3c_d2;
@@ -327,26 +332,26 @@ begin
                         case(sprite_cur_pixel[active_sprite_d[2:0]])
                             2'b00: ;
                             2'b01:  begin
-                                pixel_color1 = sprite_mc0_d2;
+                                pixel_color1 = sprite_mc0_d2; pixel_bg1 = 1'b0;
 `ifdef HIRES_MODES
                                 hires_sprite_active = 1'b1;
 `endif
                             end
                             2'b10:  begin
-                                pixel_color1 = sprite_col_d2[active_sprite_d[2:0]];
+                                pixel_color1 = sprite_col_d2[active_sprite_d[2:0]]; pixel_bg1 = 1'b0;
 `ifdef HIRES_MODES
                                 hires_sprite_active = 1'b1;
 `endif
                             end
                             2'b11:  begin
-                                pixel_color1 = sprite_mc1_d2;
+                                pixel_color1 = sprite_mc1_d2; pixel_bg1 = 1'b0;
 `ifdef HIRES_MODES
                                 hires_sprite_active = 1'b1;
 `endif
                             end
                         endcase
                     end else if (sprite_cur_pixel[active_sprite_d[2:0]][1]) begin
-                        pixel_color1 = sprite_col_d2[active_sprite_d[2:0]];
+                        pixel_color1 = sprite_col_d2[active_sprite_d[2:0]]; pixel_bg1 = 1'b0;
 `ifdef HIRES_MODES
                         hires_sprite_active = 1'b1;
 `endif

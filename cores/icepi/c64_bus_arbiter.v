@@ -170,6 +170,16 @@ module c64_bus_arbiter (
   input  wire [7:0]  io_ext_dout,
   // the turbo registers ($D030/$D031/$D07A/$D07B/$D0BC and mirrors, c64_turbo.v)
   // answer a CPU read of the VIC's page 0 while the machine is at normal speed
+  // VIC-X: the access is to the VIC's range with I/O mapped (before the claim); VIC-X claims it and answers a read
+  output reg         vx_cs,
+  output wire [9:0]  vx_addr,
+  output wire        vx_we,
+  output wire [7:0]  vx_wdata,
+  input  wire        vx_claim,
+  input  wire [7:0]  vx_dout,
+  // VIC-X: an XRAM window takes this CPU access (c64_top.v): no RAM, ROM or cartridge is selected, a read gets vx_win_data
+  input  wire        vx_win,
+  input  wire [7:0]  vx_win_data,
   input  wire        tr_oe,
   input  wire [7:0]  tr_dout,
   // U13: the monitor's look at an I/O address: the device io_decode() picks for a read of lk_addr with I/O mapped,
@@ -381,6 +391,10 @@ end
 always @(posedge vic_clk_dot4x)
   last_bus <= bus;
 
+assign vx_addr  = bus_addr[9:0];
+assign vx_we    = bus_we;
+assign vx_wdata = bus;
+
 always @(*) begin
   bus = last_bus;
 
@@ -390,6 +404,8 @@ always @(*) begin
     bus = reu_dout;
   else if (cpu_we && !reu_dma_active && vic_aec)
     bus = cpu_dout;
+  else if (vx_win && vic_aec)
+    bus = vx_win_data;
   else if (rom_basic_select)
     bus = rom_basic_dout;
   else if (rom_kernal_select)
@@ -405,7 +421,9 @@ always @(*) begin
   else if (ram_select)
     bus = ram_dout;
   else if (io_enable) begin
-    if (tr_oe && !reu_dma_active)
+    if (vx_cs && vx_claim)
+      bus = vx_dout;
+    else if (tr_oe && !reu_dma_active)
       bus = tr_dout;
     else if (vic_write_db)
       bus = vic_dbo;
@@ -558,6 +576,7 @@ always @(*) begin
 
   cart_io1_cen = 1'b1;
   cart_io2_cen = 1'b1;
+  vx_cs        = 1'b0;
   sock_sel     = 2'b00;
   sock_we      = 1'b0;
 
@@ -617,10 +636,23 @@ always @(*) begin
       io_enable         = force_sel == 2'd3;
     end
 
+    // over RAM and ROM, whatever $01 says. No window slot covers $C000-$DFFF, so the I/O decode is left alone (it is the longest
+    // path here). The cartridge's selects are left alone too (they go through the cartridge model and back into this map): a
+    // read gets the window's byte (the bus mux above), but a WRITE in a window over a cartridge's ROML/ROMH also reaches the
+    // cartridge.
+    if (vx_win) begin
+      ram_select        = 1'b0;
+      rom_basic_select  = 1'b0;
+      rom_kernal_select = 1'b0;
+      rom_char_select   = 1'b0;
+      ram_we            = 1'b0;
+    end
+
     if (io_enable) begin
       {sock_sel, io_dev} = io_decode(bus_addr, bus_we, cart_present, reu_present, cart_io_present, cart_io_game,
                                      cart_io_exrom, cart_io2_we_valid, reu_override, sock_en, sock_base, sock_mask);
-      vic_cen          = io_dev != IO_VIC;
+      vx_cs            = io_dev == IO_VIC;
+      vic_cen          = io_dev != IO_VIC || vx_claim;
       sid_cen          = io_dev != IO_SID;
       ram_color_select = io_dev == IO_CRAM;
       cia1_cen         = io_dev != IO_CIA1;

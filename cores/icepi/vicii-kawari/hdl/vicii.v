@@ -134,6 +134,10 @@ module vicii
            output [3:0] pix_color,
            output [9:0] pix_x,
            output [8:0] pix_y,
+           // VIC-X: with pix_color: border pixel, pixel drawn from $D021, and the first clock of each pixel
+           output pix_border,
+           output pix_bg,
+           output pix_ce,
            // $D000-$D02F as a read returns them, without side effects
            output [383:0] sb_regs,
            // the VIC part of the frame snap condition (c64_core.v): both border
@@ -147,6 +151,11 @@ wire [10:0] hires_raster_x;
 wire [8:0] raster_line;
 reg [3:0] pixel_color3;
 assign pix_color = pixel_color3;
+wire pixel_border1, pixel_bg1;
+reg pixel_border3, pixel_bg3, pixel_ce3;
+assign pix_border = pixel_border3;
+assign pix_bg = pixel_bg3;
+assign pix_ce = pixel_ce3;
 assign pix_x = raster_x;
 assign pix_y = raster_line;
 
@@ -1203,6 +1212,8 @@ reg[1:0] lumacode_p1;
 reg[1:0] lumacode_p2;
 `endif
 
+always @(posedge clk_dot4x) pixel_ce3 <= dot_rising[3];
+
 always @(posedge clk_dot4x)
 begin
 `ifdef TEST_PATTERN
@@ -1222,6 +1233,8 @@ begin
 `endif
         if (dot_rising[3]) begin
             pixel_color3 <= pixel_color1;
+            pixel_border3 <= pixel_border1;
+            pixel_bg3 <= pixel_bg1;
 
 `ifdef LUMACODE
             case (pixel_color1)
@@ -1304,6 +1317,8 @@ pixel_sequencer vic_pixel_sequencer(
                     .sprite_mc1(sprite_mc1),
                     .is_background_pixel0(is_background_pixel0),
                     .pixel_color1(pixel_color1),
+                    .pixel_border1(pixel_border1),
+                    .pixel_bg1(pixel_bg1),
 `ifdef HIRES_MODES
                     .hires_sprite_active(hires_sprite_active),
 `endif

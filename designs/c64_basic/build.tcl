@@ -28,6 +28,40 @@ foreach f [concat [glob $core/c64_redip_sid/reDIP-SID/gateware/*.mem] [glob $kaw
 file copy -force {*}[glob $core/c64_c1541/mem/*.mem] mem/
 # the T25.1 SID engine's tables (cores/trx_sid, read as ./sid_*.mem)
 set trxsid ../../cores/trx_sid
+set vicx ../../cores/vicx
+# VIC-X build: TRX_CUT names blocks left out to make room (stubs/: the same ports, every output idle):
+#   engine (trx_engine: the Timewarp frame ring and write log)  streams (udp_stream, udp_audio)  sampler (trx_sampler)  overlay (the menu overlay)
+#   cartmodels (the cartridge model's 93C86 EEPROM and AMD flash: no GMod2 save, no EasyFlash write)  dbg (trx_dbg: breakpoints, observers, single step)
+#   dbgslim (trx_dbg without the exec bitmap, the watch units and CYC_CMP; pause, run and the steps stay: stubs/trx_dbg_slim.v;
+#   dbg alone takes the whole block out, and with it the application's menu, which pauses the machine through it)
+#   sockaud (sock_audio: the SID sockets' audio; the C64 Ultimate has no sockets)  drvdbg (drv_dbg: the drive's comparator and step)
+#   wifi (the WiFi module's UART: no WiFi, the Ethernet stays)  eth (the Ethernet MAC: no Ethernet, the WiFi stays): one of the two per build
+set cut {}
+if {[info exists ::env(TRX_CUT)]} { set cut $::env(TRX_CUT) }
+foreach c $cut { if {$c ni {engine streams sampler overlay cartmodels dbg dbgslim wifi eth sockaud drvdbg}} { error "TRX_CUT: engine streams sampler overlay cartmodels dbg dbgslim wifi eth sockaud drvdbg" } }
+puts "=== VIC-X build: cut {$cut}"
+proc cutf {what file stub} { if {$what in $::cut} { return $stub } else { return $file } }
+set sid_rtl [glob $trxsid/rtl/*.v]
+set icepi_v [glob $core/*.v]
+if {"cartmodels" in $cut} {
+  set icepi_v [concat [lsearch -all -inline -not -regexp $icepi_v {/c64_(eeprom_93c86|flash_amd)\.v$}] stubs/c64_eeprom_stub.v stubs/c64_flash_stub.v]
+}
+if {"sampler" in $cut} { set sid_rtl [concat [lsearch -all -inline -not -glob $sid_rtl */trx_sampler.v] stubs/trx_sampler_stub.v] }
+# VIC-X's VRAM: TRX_VICX_VRAM = log2 of its bytes. 17 (default): 128 KB in the DDR2 (vicx_mem.v, vicx_ddr.v on the engine's DDR2
+# client, so the engine has to be cut); less: block RAM inside the block
+set vx_vram 17
+if {[info exists ::env(TRX_VICX_VRAM)] && $::env(TRX_VICX_VRAM) ne ""} { set vx_vram $::env(TRX_VICX_VRAM) }
+# TRX_VICX_FEAT: CAP_FEAT, default 31 (layers, sprites, the DMA engine and blitter, the XRAM windows); 15 without the windows, 7 without
+# the DMA engine too
+set vx_feat 31
+# TRX_VICX_BLIT: CAP_BLIT, the blitter's optional operations (1 expand, 2 remap, 4 scaled copy, 8 mirror and backwards, 16 lists in VRAM); default all
+set vx_blit 31
+# TRX_VICX_INFLIGHT: DDR2 reads VIC-X's memory adapter keeps in flight, 2 (default) or 1
+set vx_inflight 2
+if {[info exists ::env(TRX_VICX_INFLIGHT)] && $::env(TRX_VICX_INFLIGHT) ne ""} { set vx_inflight $::env(TRX_VICX_INFLIGHT) }
+if {[info exists ::env(TRX_VICX_BLIT)] && $::env(TRX_VICX_BLIT) ne ""} { set vx_blit $::env(TRX_VICX_BLIT) }
+if {[info exists ::env(TRX_VICX_FEAT)] && $::env(TRX_VICX_FEAT) ne ""} { set vx_feat $::env(TRX_VICX_FEAT) }
+if {$vx_vram >= 17 && "engine" ni $cut} { error "VIC-X VRAM in the DDR2 needs TRX_CUT to hold engine (they share the engine client of mig_arb)" }
 file copy -force {*}[glob $trxsid/mem/*.mem] .
 
 # --- C64 core, out of context and cached (c64_core.v wraps icepi's c64_top) ---
@@ -56,10 +90,10 @@ set core_read {
   # icepi's .v files use SystemVerilog here and there (i++ in for loops);
   # yosys takes them as SV, so read them the same way.
   read_verilog -sv [list \
-    {*}[glob $core/*.v] {*}[glob $core/cdc/*.v] $core/hdmi/hdmi.v \
+    {*}$icepi_v {*}[glob $core/cdc/*.v] $core/hdmi/hdmi.v \
     {*}[glob $core/c64_c1541/*.v] $core/c64_action_replay/c64_action_replay_pla.v \
     $core/c64_redip_sid/dc_blocker.v \
-    {*}[glob $trxsid/rtl/*.v] \
+    {*}$sid_rtl \
     {*}[glob $core/usb_hid_host/rtl/*.v] \
     $kawari/videoram.v $kawari/serration.v $kawari/lumareg.v $kawari/equalization.v $kawari/divide.v \
     $kawari/colorreg.v $kawari/sprites.v $kawari/registers_scaled.v $kawari/raster.v \
@@ -67,14 +101,19 @@ set core_read {
     $kawari/hires_pixel_sequencer.v $kawari/hires_matrix.v $kawari/hires_addressgen.v $kawari/cycles.v \
     $kawari/comp_sync.v $kawari/bus_access.v $kawari/border.v $kawari/addressgen_spartan.v $kawari/vicii.v ]
 
-  read_verilog c64_core.v c64_mem.v cart_slot.v slot_port.v trx_dbg.v
+  # VIC-X (cores/vicx: the block of VIC-X main, and the wrapper c64_top.v instantiates)
+  read_vhdl -vhdl2008 -library work [list $vicx/vicx_layer.vhd $vicx/vicx_sprites.vhd $vicx/vicx.vhd $vicx/vicx_c64.vhd]
+  read_verilog $vicx/vicx_mem.v
+  read_verilog c64_core.v c64_mem.v cart_slot.v slot_port.v [cutf dbg [cutf dbgslim trx_dbg.v stubs/trx_dbg_slim.v] stubs/trx_dbg_stub.v]
   read_xdc -mode out_of_context c64_core_ooc.xdc
 }
-set core_files [concat [trx_tree $core] [trx_tree $trxsid/rtl] [trx_tree $trxsid/mem] c64_core.v c64_mem.v cart_slot.v slot_port.v trx_dbg.v c64_core_ooc.xdc [lsort [glob mem/*.mem]]]
+set core_files [concat [trx_tree $core] [trx_tree $vicx] [glob stubs/*.v] [trx_tree $trxsid/rtl] [trx_tree $trxsid/mem] c64_core.v c64_mem.v cart_slot.v slot_port.v trx_dbg.v c64_core_ooc.xdc [lsort [glob mem/*.mem]]]
 # SID: reDIP, 8 SIDs, by default (T25.4). TRX_SID=redip2 in the environment builds the
 # two-SID reDIP (c64_top.v `ifdef SID_REDIP), TRX_SID=1 the T25.1 engine of cores/trx_sid
 # (Alex, 2026-10-02: it did not fit next to T20/T21/T28).
-set core_synth [list -include_dirs [list $core $kawari $core/c64_redip_sid/reDIP-SID/gateware]]
+set core_synth [list -include_dirs [list $core $kawari $core/c64_redip_sid/reDIP-SID/gateware] -generic VICX_VRAM_BITS=$vx_vram -generic VICX_FEAT=$vx_feat -generic VICX_BLIT=$vx_blit -generic VICX_INFLIGHT=$vx_inflight]
+# the cut list is part of what the core is made of: a define (unused by the sources) carries it into the cached checkpoint's key
+lappend core_synth -verilog_define VICX_CUT_[join [lsort $cut] _]=1
 # T25.4 (Alex 2026-10-07): the 8-SID reDIP is the default, so CI builds it for the hearing test;
 # TRX_SID=redip2 builds the 2-SID reDIP of before.
 if {![info exists ::env(TRX_SID)] || $::env(TRX_SID) eq "" || $::env(TRX_SID) eq "redip8"} {
@@ -124,9 +163,9 @@ read_verilog -sv hdmi_gtp.v
 # unforked ones come from the vendor tree. The core's own copy ($core/hdmi, core_read above) is a different synthesis run.
 read_verilog -sv [list {*}[glob hdmi_enc/*.sv] hdmi_enc/hdmi.v $core/hdmi/audio_sample_packet.sv $core/hdmi/audio_info_frame.sv \
   $core/hdmi/source_product_description_info_frame.sv]
-read_verilog $core_stub top.v vic_scaler.v pal_ram.v hdmi_timing.v mode_req.v cdce_mode.v tmds_rep.v mode_ctl.v c64u_keyboard.v bling_keyboard.v jtag_dbg.v ddr2_port.v ddr2_ctrl.v ddr2_lean.v cal_seq.v i2s_out.v sock_audio.v \
-  con_ring.v udp_stream.v udp_audio.v stream_mux.v app_i2c.v overlay.v usb_phy.v iec_bus.v \
-  cart_fill.v trx_io.v trx_sys.v dma_win.v pix_layer.v c64_text.v trx_engine.v drv_dbg.v app_input.v rv_dbg.v
+read_verilog $core_stub top.v vic_scaler.v pal_ram.v hdmi_timing.v mode_req.v cdce_mode.v tmds_rep.v mode_ctl.v c64u_keyboard.v bling_keyboard.v jtag_dbg.v ddr2_port.v ddr2_ctrl.v ddr2_lean.v cal_seq.v i2s_out.v [cutf sockaud sock_audio.v stubs/sock_audio_stub.v] \
+  con_ring.v [cutf streams udp_stream.v stubs/udp_stream_stub.v] [cutf streams udp_audio.v stubs/udp_audio_stub.v] stream_mux.v app_i2c.v [cutf overlay overlay.v stubs/overlay_stub.v] usb_phy.v iec_bus.v \
+  cart_fill.v trx_io.v trx_sys.v dma_win.v pix_layer.v c64_text.v [cutf engine trx_engine.v stubs/trx_engine_stub.v] [cutf drvdbg drv_dbg.v stubs/drv_dbg_stub.v] app_input.v rv_dbg.v vicx_ddr.v vicx_c64ram.v
 read_verilog bling_io.v case_leds.v reu_ddr_map.v
 # Gideon's RISC-V and the blocks around it (vendor/gideon), our boot ROM package
 # for his bootrom_8k, his 1541 drive (drive_unit.vhd, drive_mem.vhd), his
@@ -152,7 +191,7 @@ read_vhdl -library work [list \
   $g/io/uart_lite/vhdl_source/uart_peripheral_io.vhd \
   $g/io/uart_lite/vhdl_source/slip_encoder.vhd $g/io/uart_lite/vhdl_source/slip_decoder.vhd \
   $g/io/uart_lite/vhdl_source/tx_dma.vhd $g/io/uart_lite/vhdl_source/rx_dma.vhd \
-  $g/io/uart_lite/vhdl_source/uart_dma.vhd \
+  [cutf wifi $g/io/uart_lite/vhdl_source/uart_dma.vhd stubs/uart_dma_stub.vhd] \
   $g/io/spi/vhdl_source/spi.vhd \
   $g/io/spi/vhdl_source/spi_peripheral_io.vhd \
   $g/io/itu/vhdl_source/itu_pkg.vhd $g/io/itu/vhdl_source/itu.vhd \
@@ -164,7 +203,7 @@ read_vhdl -library work [list \
   $g/ip/free_queue/vhdl_source/block_bus_pkg.vhd $g/ip/free_queue/vhdl_source/free_queue.vhd \
   $g/io/rmii/vhdl_source/crc32.vhd $g/io/rmii/vhdl_source/rmii_transceiver.vhd \
   $g/io/rmii/vhdl_source/eth_filter.vhd $g/io/rmii/vhdl_source/eth_transmit.vhd \
-  $g/io/rmii/vhdl_source/ethernet_interface.vhd \
+  [cutf eth $g/io/rmii/vhdl_source/ethernet_interface.vhd stubs/ethernet_stub.vhd] \
   $g/ip/busses/vhdl_source/endianness_pkg.vhd \
   $g/ip/memory/vhdl_source/dpram_8x16.vhd $g/ip/memory/vhdl_source/dpram_8x32.vhd usb_dpram.vhd \
   $g/altera/distributed_stack.vhd $g/altera/align_read_to_bram.vhd \
@@ -281,8 +320,8 @@ if {$wns < 0} {
   puts "=== kept: $best_dcp (WNS $best ns)"
 }
 write_checkpoint -force $bdir/routed.dcp
-write_bitstream -force $bdir/c64_basic.bit
-puts "=== bitstream: $bdir/c64_basic.bit"
+if {![info exists ::env(TRX_NOBIT)]} { write_bitstream -force $bdir/c64_basic.bit
+puts "=== bitstream: $bdir/c64_basic.bit" }
 report_utilization -file $bdir/utilization.rpt
 report_utilization -hierarchical -hierarchical_depth 8 -file $bdir/utilization_hier.rpt
 report_timing_summary -max_paths 5 -file $bdir/timing.rpt

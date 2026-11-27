@@ -33,12 +33,16 @@
 // While blank is set (the machine pause stops the VIC) the window is black: the ring holds only the last 64 lines. c64_core resumes
 // the VIC after whole frames, so the lock still holds afterwards.
 module vic_scaler #(
-    parameter       EDGE  = 1'b0     // 1: white 1-pixel outline around the active area
+    parameter       EDGE  = 1'b0,    // 1: white 1-pixel outline around the active area
+    parameter       VICX  = 1'b0     // 1: the ring holds VIC-X's picture as R5 G6 B5 (vx_rgb at vx_px / vx_py), 16 bits wide: 16 tiles for 4
 ) (
     input  wire        vclk,
     input  wire [3:0]  pix,
     input  wire [9:0]  px,
     input  wire [8:0]  py,
+    input  wire [23:0] vx_rgb,
+    input  wire [9:0]  vx_px,
+    input  wire [8:0]  vx_py,
 
     input  wire        clk,
     input  wire        rst,             // sync to clk
@@ -78,12 +82,16 @@ module vic_scaler #(
     always @(posedge clk) scan_s <= {scan_s[0], scan};
 
     // ---- write side (vclk) ---------------------------------------------------
-    (* ram_style = "block" *) reg [3:0] ring [0:32767];
+    localparam RW = VICX ? 16 : 4;                  // VIC-X: R5 G6 B5
+    (* ram_style = "block" *) reg [RW-1:0] ring [0:32767];
+    wire [9:0] wpx = VICX ? vx_px : px;
+    wire [8:0] wpy = VICX ? vx_py : py;
+    wire [RW-1:0] wpix = VICX ? {vx_rgb[23:19], vx_rgb[15:10], vx_rgb[7:3]} : pix;
     wire       v60_v = ms_v2[5:2] >= 4'd6;            // the mode's family, in vclk (below)
     wire [8:0] y0_v  = v60_v ? Y0_60 : Y0;
-    wire [8:0] wrow  = (py >= y0_v) ? py - y0_v : py + (v60_v ? 9'd263 : 9'd312) - y0_v;
+    wire [8:0] wrow  = (wpy >= y0_v) ? wpy - y0_v : wpy + (v60_v ? 9'd263 : 9'd312) - y0_v;
     always @(posedge vclk)
-        ring[{wrow[5:0], px[8:0]}] <= pix;
+        ring[{wrow[5:0], wpx[8:0]}] <= wpix;
 
     // Calibration: where the left border (light blue, 14) turns into the
     // background (blue, 6) on raster line 200 (an empty text row: on the cursor
@@ -186,10 +194,14 @@ module vic_scaler #(
     reg        s1_win, s2_win;
     reg        s1_edge, s2_edge;
     reg        s1_last, s2_last;
-    reg [3:0]  s2_col;
+    reg [RW-1:0] s2_col;
     // the C64 palette (T59): pal_ram.v, Colodore until the app writes C64_PALETTE
     wire [23:0] pal_rgb;
-    pal_ram pal (.clk_w(pal_clk), .we(pal_we), .addr(pal_addr), .wdata(pal_wdata), .idx(s2_col), .rgb(pal_rgb));
+    wire [23:0] pal_rgb_i;
+    pal_ram pal (.clk_w(pal_clk), .we(pal_we), .addr(pal_addr), .wdata(pal_wdata), .idx(s2_col[3:0]), .rgb(pal_rgb_i));
+    wire [15:0] s2_c = s2_col;                      // zero-extended when the ring is 4 bits wide
+    wire [7:0] s2_r = {s2_c[15:11], s2_c[15:13]}, s2_g = {s2_c[10:5], s2_c[10:9]}, s2_b = {s2_c[4:0], s2_c[4:2]};
+    assign pal_rgb = VICX ? {s2_r, s2_g, s2_b} : pal_rgb_i;
     always @(posedge clk) if (ce) begin
         s1_addr <= {vln[5:0], sx[8:0]};
         s1_ctl  <= {t_de, t_hs, t_vs};

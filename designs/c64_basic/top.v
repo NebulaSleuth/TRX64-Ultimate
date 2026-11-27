@@ -255,6 +255,11 @@ module top #(
     wire         e_en, e_rdy, e_wdf_wren, e_rd_valid;
     wire [127:0] e_wdf_data;
     wire [15:0]  e_wdf_mask;
+    wire [26:0]  ee_addr, vd_addr;          // the engine's and VIC-X's (vicx_ddr.v) halves of the client
+    wire [2:0]   ee_cmd, vd_cmd;
+    wire         ee_en, ee_wdf_wren, vd_en, vd_wdf_wren;
+    wire [127:0] ee_wdf_data, vd_wdf_data;
+    wire [15:0]  ee_wdf_mask, vd_wdf_mask;
     // cart_fill reads a cartridge RAM byte before writing it, for the log
     wire         cart_rbw, ob_v;
     wire [14:0]  ob_addr;
@@ -966,6 +971,21 @@ module top #(
     wire [3:0] pix_color;
     wire [9:0] pix_x;
     wire [8:0] pix_y;
+    wire [23:0] vx_rgb;                 // VIC-X: the picture after VIC-X and its raster position, for the scaler
+    wire [9:0] vx_x;
+    wire [8:0] vx_y;
+    // VIC-X's memory: the C64-clock half is in the core (vicx_mem.v), the ui_clk half is vicx_ddr.v on mig_arb's engine client
+    wire [1:0]   vxm_req_tgl, vxm_done_tgl, vxm_half;
+    wire         vxm_we;
+    wire [22:0]  vxm_unit0, vxm_unit1;
+    wire         vxc_req_tgl, vxc_we, vxc_done_tgl;      // ... and in the C64's RAM (vicx_c64ram.v)
+    wire [15:0]  vxc_addr, vxc_wdata;
+    wire [1:0]   vxc_be;
+    wire [63:0]  vxc_rdata;
+    wire [2:0]   vxm_widx;
+    wire [15:0]  vxm_wdata;
+    wire [1:0]   vxm_be;
+    wire [63:0]  vxm_rdata0, vxm_rdata1;
     wire [4:0] c64_leds;
     // ---- debug over JTAG (tools/trxdbg.py) -------------------------------------
     // 0x000000-0x00FFFF C64 RAM (one byte per access); 0x100000 + n: registers
@@ -1321,10 +1341,20 @@ module top #(
     wire [15:0] ap_addr;
     wire  [7:0] ap_wdata;
     assign      ap_gnt     = ap_req && !win_port_use && !tx_go && !(dbg_re || dbg_we);
-    wire        port_req   = win_port_use || tx_go || ap_gnt || dbg_re || dbg_we;   // c64_mem's second port wanted (T29)
-    wire [15:0] port_addr  = win_port_use ? win_port_addr : tx_go ? tx_paddr : ap_gnt ? ap_addr : dbg_addr[15:0];
-    wire        port_we    = win_port_use ? win_port_we : ap_gnt || (dbg_we && dbg_addr[23:16] == 8'h00);
-    wire [7:0]  port_wdata = win_port_use ? win_port_wdata : ap_gnt ? ap_wdata : dbg_wdata[7:0];
+    // VIC-X's DMA engine (vicx_c64ram.v): after every other user of the port
+    wire        vxr_req, vxr_we;
+    wire [15:0] vxr_addr;
+    wire [7:0]  vxr_wdata;
+    wire        vxr_gnt    = vxr_req && !win_port_use && !tx_go && !ap_req && !(dbg_re || dbg_we);
+    wire        port_req   = win_port_use || tx_go || ap_gnt || dbg_re || dbg_we || vxr_gnt;   // c64_mem's second port wanted (T29)
+    wire [15:0] port_addr  = win_port_use ? win_port_addr : tx_go ? tx_paddr : ap_gnt ? ap_addr : vxr_gnt ? vxr_addr : dbg_addr[15:0];
+    wire        port_we    = win_port_use ? win_port_we : tx_go ? 1'b0 : ap_gnt || (vxr_gnt ? vxr_we : (dbg_we && dbg_addr[23:16] == 8'h00));
+    wire [7:0]  port_wdata = win_port_use ? win_port_wdata : ap_gnt ? ap_wdata : vxr_gnt ? vxr_wdata : dbg_wdata[7:0];
+    vicx_c64ram vxram (
+        .clk(sys_clk), .c_req_tgl(vxc_req_tgl), .c_we(vxc_we), .c_addr(vxc_addr), .c_wdata(vxc_wdata), .c_be(vxc_be),
+        .c_done_tgl(vxc_done_tgl), .c_rdata(vxc_rdata),
+        .req(vxr_req), .gnt(vxr_gnt), .addr(vxr_addr), .we(vxr_we), .wdata(vxr_wdata), .port_rdata(ram_rdata)
+    );
     wire        port_rom   = win_port_use ? win_port_rom : tx_go && tx_rom;
     assign cram_addr = win_cram_use ? win_cram_addr : tx_cram_addr;
 
@@ -1406,7 +1436,12 @@ module top #(
         .dma_req(dma_cyc_req), .dma_addr(dma_cyc_addr), .dma_we(dma_cyc_we), .dma_wdata(dma_cyc_wdata),
         .dma_done(dma_cyc_done), .dma_rdata(dma_cyc_rdata), .ultimax(core_ultimax),
         .dma_force(dma_cyc_force),
-        .pix_color(pix_color), .pix_x(pix_x), .pix_y(pix_y), .leds(c64_leds),
+        .pix_color(pix_color), .pix_x(pix_x), .pix_y(pix_y), .vx_rgb(vx_rgb), .vx_x(vx_x), .vx_y(vx_y), .leds(c64_leds),
+        .vxm_req_tgl(vxm_req_tgl), .vxm_we(vxm_we), .vxm_unit0(vxm_unit0), .vxm_unit1(vxm_unit1), .vxm_half(vxm_half),
+        .vxm_widx(vxm_widx), .vxm_wdata(vxm_wdata), .vxm_be(vxm_be),
+        .vxm_done_tgl(vxm_done_tgl), .vxm_rdata0(vxm_rdata0), .vxm_rdata1(vxm_rdata1),
+        .vxc_req_tgl(vxc_req_tgl), .vxc_we(vxc_we), .vxc_addr(vxc_addr), .vxc_wdata(vxc_wdata), .vxc_be(vxc_be),
+        .vxc_done_tgl(vxc_done_tgl), .vxc_rdata(vxc_rdata),
         .keys(c64_keys), .joy1(c64_joy1), .joy2(c64_joy2), .restore(c64_restore), .freeze_btn(c64_freeze),
         .iec_atn_o(c64_atn_o), .iec_clk_o(c64_clk_o), .iec_data_o(c64_data_o),
         .iec_atn_i(c64_atn_i), .iec_clk_i(c64_clk_i), .iec_data_i(c64_data_i),
@@ -1473,10 +1508,26 @@ module top #(
         .ap_req(ap_req), .ap_addr(ap_addr), .ap_wdata(ap_wdata), .ap_gnt(ap_gnt),
         .eng_tgl(eng_tgl), .gap_tgl(gap_tgl),
         .ui_clk(ui_clk), .ui_rst(ui_rst || !ddr_calib),
-        .e_addr(e_addr), .e_cmd(e_cmd), .e_en(e_en), .e_rdy(e_rdy), .e_wdf_data(e_wdf_data),
-        .e_wdf_mask(e_wdf_mask), .e_wdf_wren(e_wdf_wren), .e_rd_data(c_rd_data),
+        .e_addr(ee_addr), .e_cmd(ee_cmd), .e_en(ee_en), .e_rdy(e_rdy), .e_wdf_data(ee_wdf_data),
+        .e_wdf_mask(ee_wdf_mask), .e_wdf_wren(ee_wdf_wren), .e_rd_data(c_rd_data),
         .e_rd_data_valid(e_rd_valid), .ob_v(ob_v), .ob_addr(ob_addr), .ob_old(ob_old)
     );
+    // VIC-X build: the engine is a stand-in with idle outputs (TRX_CUT engine) and mig_arb's engine client is VIC-X's memory.
+    // With the real engine both would drive the client: build.tcl refuses VRAM in the DDR2 without the engine cut.
+    vicx_ddr vddr (
+        .ui_clk(ui_clk), .ui_rst(ui_rst || !ddr_calib),
+        .m_req_tgl(vxm_req_tgl), .m_we(vxm_we), .m_unit0(vxm_unit0), .m_unit1(vxm_unit1), .m_half(vxm_half),
+        .m_widx(vxm_widx), .m_wdata(vxm_wdata), .m_be(vxm_be),
+        .m_done_tgl(vxm_done_tgl), .m_rdata0(vxm_rdata0), .m_rdata1(vxm_rdata1),
+        .e_addr(vd_addr), .e_cmd(vd_cmd), .e_en(vd_en), .e_rdy(e_rdy), .e_wdf_data(vd_wdf_data),
+        .e_wdf_mask(vd_wdf_mask), .e_wdf_wren(vd_wdf_wren), .e_rd_data(c_rd_data), .e_rd_data_valid(e_rd_valid)
+    );
+    assign e_addr = ee_addr | vd_addr;
+    assign e_cmd = ee_cmd | vd_cmd;
+    assign e_en = ee_en | vd_en;
+    assign e_wdf_data = ee_wdf_data | vd_wdf_data;
+    assign e_wdf_mask = ee_wdf_mask | vd_wdf_mask;
+    assign e_wdf_wren = ee_wdf_wren | vd_wdf_wren;
 
     // our IO block's pages in this clock (trx_sys.v): gate and capture
     // control, state bus, lens unit, text layer view; from the app through trx_io, from
@@ -1562,8 +1613,8 @@ module top #(
     wire [11:0] s_cx, cx;
     wire [10:0] s_cy, cy;
     wire [81:0] geom;                               // hm_geom(m_mode, scale_pix): the scaler's and the text layer's geometry
-    vic_scaler scaler (
-        .vclk(sys_clk), .pix(pix_color), .px(pix_x), .py(pix_y),
+    vic_scaler #(.VICX(1'b1)) scaler (
+        .vclk(sys_clk), .pix(pix_color), .px(pix_x), .py(pix_y), .vx_rgb(vx_rgb), .vx_px(vx_x), .vx_py(vx_y),
         .clk(pix_clk), .rst(pix_rst), .ce(pce),
         .pal_clk(cpu_clk), .pal_we(pal_we), .pal_addr(pal_addr), .pal_wdata(pal_wdata),
         .mode(m_mode), .scale(scale_pix), .t_de(t_de), .t_hs(t_hs), .t_vs(t_vs), .t_cx(t_cx), .t_cy(t_cy),

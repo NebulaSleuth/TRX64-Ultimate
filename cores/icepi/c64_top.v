@@ -24,6 +24,10 @@ module c64_top #(
   parameter C1541_EXTERNAL_ROM = 1,
   parameter C1541 = 1,                  // 0: no drive inside; IEC and parallel lines released
   parameter [22:0] TURBO_HOLD = 23'h400000,   // T29: PHI2 cycles at normal speed after a reset (sims shorten it)
+  parameter VICX_VRAM_BITS = 17,        // VIC-X: log2 of the VRAM bytes; below 17 block RAM inside the block, at 17 the DDR2 (vxm_*)
+  parameter VICX_FEAT = 31,             // VIC-X: CAP_FEAT (1 tiles, 2 bitmaps, 4 sprites, 8 DMA engine, 16 XRAM windows)
+  parameter VICX_BLIT = 31,
+  parameter VICX_INFLIGHT = 2,          // VIC-X: DDR2 reads in flight at most (vicx_mem.v)             // VIC-X: CAP_BLIT, the blitter's optional operations
   parameter SYS_CLK_FREQUENCY = 31_527_777,
   parameter TMDS_CLK_FREQUENCY = 27_588_750
 ) (
@@ -194,6 +198,28 @@ module c64_top #(
   output wire [3:0] vic_pix_color,
   output wire [9:0] vic_pix_x,
   output wire [8:0] vic_pix_y,
+  // VIC-X: the picture after VIC-X, one clock after the VIC's stream, with the raster position that goes with it
+  output wire [23:0] vx_pix_rgb,
+  output reg  [9:0]  vx_pix_x,
+  output reg  [8:0]  vx_pix_y,
+  // VIC-X's memory (cores/vicx/vicx_mem.v) towards the DDR2 (designs/c64_basic/vicx_ddr.v, ui_clk): a toggle each way
+  output wire [1:0]   vxm_req_tgl,
+  output wire         vxm_we,
+  output wire [22:0]  vxm_unit0, vxm_unit1,
+  output wire [1:0]   vxm_half,
+  output wire [2:0]   vxm_widx,
+  output wire [15:0]  vxm_wdata,
+  output wire [1:0]   vxm_be,
+  input  wire [1:0]   vxm_done_tgl,
+  input  wire [63:0]  vxm_rdata0, vxm_rdata1,
+  // ... and towards the C64's RAM (designs/c64_basic/vicx_c64ram.v, the second port of c64_mem), for the DMA engine
+  output wire         vxc_req_tgl,
+  output wire         vxc_we,
+  output wire [15:0]  vxc_addr,
+  output wire [15:0]  vxc_wdata,
+  output wire [1:0]   vxc_be,
+  input  wire         vxc_done_tgl,
+  input  wire [63:0]  vxc_rdata,
 
   // Board keyboard and joysticks (clk domain, 1 = pressed)
   input  wire [63:0] ext_keys,          // bit col*8 + row of the C64 matrix
@@ -405,6 +431,8 @@ wire        fw_we;                  // T29: the turbo CPU's posted VIC register 
 wire  [5:0] fw_a;
 wire  [7:0] fw_d;
 wire        vic_irq;
+wire        vic_irq_ii;
+wire        vic_pix_border, vic_pix_bg, vic_pix_ce;
 wire        vic_aec;
 wire        vic_ba;
 wire        vic_ras;
@@ -450,7 +478,7 @@ vicii_kawari #(
   .dbh                 (vic_dbh),
   .cen                 (vic_cen),
   .we                  (vic_we),
-  .irq                 (vic_irq),
+  .irq                 (vic_irq_ii),
   .lp                  (1'b1),
   .aec                 (vic_aec),
   .ba                  (vic_ba),
@@ -475,6 +503,9 @@ vicii_kawari #(
   .pix_color           (vic_pix_color),
   .pix_x               (vic_pix_x),
   .pix_y               (vic_pix_y),
+  .pix_border          (vic_pix_border),
+  .pix_bg              (vic_pix_bg),
+  .pix_ce              (vic_pix_ce),
   .sb_regs             (sb_vic),
   .snap_ok             (sb_vic_snap_ok)
 );
@@ -589,9 +620,136 @@ always @(posedge clk) begin
   end
 end
 
-assign cpu_rdy = vic_ba && !cpu_paused && !reu_dma_active && !(ext_cart_en && ext_cart_wait);
+wire vx_win_wait;    // VIC-X: a windowed read waits for its byte (below)
+wire vx_halt;        // VIC-X: a DMA transfer touches C64 RAM (the CPU stops at its next read cycle, as for BA)
+assign cpu_rdy = vic_ba && !cpu_paused && !reu_dma_active && !(ext_cart_en && ext_cart_wait) && !vx_halt && !vx_win_wait;
 assign sb_cpu_rdy = cpu_rdy;
 assign sb_cpu_bus = !reu_dma_active && !ext_dma_cyc;
+
+
+// ---------------------------------------------------------------------------
+// VIC-X (cores/vicx): its registers sit in the VIC-II's range ($D040-$D06F once unlocked); the VIC-II keeps its own.
+// An access is strobed four clocks into PHI2 high (the address and a write's data stand since the falling edge before; a read's
+// data is out three clocks after the strobe, nine before the CPU takes it). A read of a CPU held by RDY is not an access (it would
+// step a data port twice); a write, the REU's cycle and the app's DMA cycle always are. With the turbo engine driving the CPU the
+// bus cycle is not the CPU's: no strobes then (turbo and VIC-X do not go together).
+wire        vx_cs, vx_bwe, vx_claim, vx_irq;
+wire  [9:0] vx_addr;
+wire  [7:0] vx_wdata, vx_dout;
+reg   [2:0] vx_ph = 3'd0;
+reg         vx_wr = 1'b0, vx_rd = 1'b0;
+wire        vx_acc = vx_cs && !t_mode && (cpu_rdy || vx_bwe || reu_dma_active || ext_dma_cyc);
+always @(posedge clk) begin
+  vx_wr <= 1'b0;
+  vx_rd <= 1'b0;
+  if (vic_phi2_p && !vic_stall) vx_ph <= 3'd1;
+  else if (vx_ph != 3'd0) vx_ph <= vx_ph + 3'd1;
+  if (vx_ph == 3'd3) begin
+    vx_wr <= vx_acc && vx_bwe;
+    vx_rd <= vx_acc && !vx_bwe;
+    vx_ph <= 3'd0;
+  end
+end
+// line and frame strobes from the raster line; the 320 x 200 window as the pixel stream has it (first pixel at raster x 136, the
+// scaler's x_text calibration; lines 51-250), taken in the pixel's first clock
+reg   [8:0] vx_y_d = 9'd0;
+reg         vx_line = 1'b0, vx_frame = 1'b0;
+always @(posedge clk) begin
+  vx_y_d   <= vic_pix_y;
+  vx_line  <= vic_pix_y != vx_y_d;
+  vx_frame <= vic_pix_y != vx_y_d && vic_pix_y == 9'd0;
+  vx_pix_x <= vic_pix_x;
+  vx_pix_y <= vic_pix_y;
+end
+wire vx_win = vic_pix_x >= 10'd136 && vic_pix_x < 10'd456 && vic_pix_y >= 9'd51 && vic_pix_y <= 9'd250;
+// the C64's colours VIC-X starts from: Colodore, as pal_ram.v's reset contents (an app palette write does not reach VIC-X yet)
+localparam [383:0] VX_STOCK = {24'hB2B2B2, 24'h706DEB, 24'hA9FF9F, 24'h7B7B7B, 24'h4A4A4A, 24'hC46C71, 24'h553800, 24'h8E5029,
+                               24'hEDF171, 24'h2E2C9B, 24'h56AC4D, 24'h8E3C97, 24'h75CEC8, 24'h813338, 24'hFFFFFF, 24'h000000};
+wire        vxp_req, vxp_we, vxp_ack, vxp_rvalid;
+wire [24:0] vxp_addr;
+wire [15:0] vxp_din;
+wire  [1:0] vxp_be;
+wire [63:0] vxp_rdata;
+vicx_mem #(.INFLIGHT(VICX_INFLIGHT)) vicx_mem_0 (
+  .clk(clk), .rst(cpu_reset),
+  .vx_req(vxp_req), .vx_we(vxp_we), .vx_addr(vxp_addr), .vx_din(vxp_din), .vx_be(vxp_be),
+  .vx_ack(vxp_ack), .vx_rdata(vxp_rdata), .vx_rvalid(vxp_rvalid),
+  .m_req_tgl(vxm_req_tgl), .m_we(vxm_we), .m_unit0(vxm_unit0), .m_unit1(vxm_unit1), .m_half(vxm_half),
+  .m_widx(vxm_widx), .m_wdata(vxm_wdata), .m_be(vxm_be),
+  .m_done_tgl(vxm_done_tgl), .m_rdata0(vxm_rdata0), .m_rdata1(vxm_rdata1),
+  .c_req_tgl(vxc_req_tgl), .c_we(vxc_we), .c_addr(vxc_addr), .c_wdata(vxc_wdata), .c_be(vxc_be),
+  .c_done_tgl(vxc_done_tgl), .c_rdata(vxc_rdata)
+);
+// XRAM is the REU's memory: its size in MB when the REU is there and has 1 MB or more (reu_size 3 = 1 MB ... 7 = 16 MB)
+wire  [7:0] vx_xram_mb = (reu_present && reu_size >= 3'd3) ? (8'd1 << (reu_size - 3'd3)) : 8'd0;
+vicx_c64 #(.VRAM_BITS(VICX_VRAM_BITS), .EXT(VICX_VRAM_BITS >= 17 ? 1 : 0), .FEAT(VICX_VRAM_BITS >= 17 ? VICX_FEAT : (VICX_FEAT & 7)),
+           .BLIT(VICX_VRAM_BITS >= 17 ? VICX_BLIT : 0)) vicx_0 (
+  .clk(clk), .reset(cpu_reset),
+  .vic_cs(vx_cs), .cpu_addr(vx_addr), .cpu_din(vx_wdata), .cpu_wr(vx_wr), .cpu_rd(vx_rd),
+  .claim(vx_claim), .cpu_dout(vx_dout), .irq(vx_irq),
+  .xram_mb(vx_xram_mb), .cpu_halt(vx_halt),
+  .stock_rgb(VX_STOCK),
+  .frame_start(vx_frame), .line_start(vx_line), .vic_idx(vic_pix_color), .pix_ce(vic_pix_ce), .raster_y(vic_pix_y),
+  .vic_bg(vic_pix_bg), .vic_win(vx_win), .vic_border(vic_pix_border),
+  .rgb_out(vx_pix_rgb), .lay_late(),
+  .vx_req(vxp_req), .vx_we(vxp_we), .vx_addr(vxp_addr), .vx_din(vxp_din), .vx_be(vxp_be),
+  .vx_ack(vxp_ack), .vx_rdata(vxp_rdata), .vx_rvalid(vxp_rvalid), .vx_miss(),
+  .bus_addr(cpu_addr), .win_hit(vx_win_hit), .win_addr(vx_win_addr)
+);
+assign vic_irq = vic_irq_ii | vx_irq;
+
+// ---------------------------------------------------------------------------
+// VIC-X's XRAM windows (CAP_FEAT bit 4). VIC-X compares the CPU's address with its two windows (vicx.vhd win_dec) and says where in
+// XRAM the access goes; XRAM is the REU's memory, so the access is made on the REU's memory port (the DDR2), which the REU itself
+// only uses while its DMA holds the CPU. Only the CPU's own accesses: not the REU's C64 side, not the application's DMA cycle, not
+// the turbo engine's.
+// A READ waits: the CPU is held by RDY (as BA holds it: it repeats the read cycle) until the byte is here, then takes it from the
+// bus. The VIC-II is never stalled, the raster keeps its time; a windowed read costs the CPU one cycle more, sometimes two.
+// A WRITE is posted at the end of its cycle (the DDR2 takes it well inside the next one).
+wire        vx_win_hit;
+wire [24:0] vx_win_addr;
+// The decode is registered (vx_wcpu is a register and nothing else): it goes into the arbiter's memory map, the longest path of
+// the machine. It follows the CPU's address one clock behind, exactly as the arbiter's own view of the CPU does (addr_a).
+// The CPU core steps at phi2_l, about 280 ns AFTER phi2_n took the bus (cpu6510.v): between the two the address is still the
+// finished cycle's. vxw_blk covers that span (and two clocks more, until the registered decode is the new address's): no fetch
+// starts in it. Without it a second windowed read in a row got the first one's byte (code running from a window).
+reg         vx_wcpu = 1'b0, vxw_blk = 1'b0;
+reg   [1:0] vxw_pl = 2'b00;
+always @(posedge clk) begin
+  vx_wcpu <= vx_win_hit && !reu_dma_active && !ext_dma_cyc && !t_mode;
+  vxw_pl  <= {vxw_pl[0], vic_phi2_l};
+  if (vic_phi2_n && !vic_stall) vxw_blk <= 1'b1;
+  else if (vxw_pl[1])           vxw_blk <= 1'b0;
+end
+reg         vxw_have = 1'b0;            // the byte of the read at this address is in vxw_data
+reg         vxw_req = 1'b0, vxw_we = 1'b0, vxw_rwait = 1'b0;
+reg  [23:0] vxw_a;
+reg   [7:0] vxw_d, vxw_data;
+assign      vx_win_wait = vx_wcpu && !cpu_we && !vxw_have;      // declared with cpu_rdy above
+always @(posedge clk) begin
+  if (vxw_req && reu_mem_cmd_ready) begin
+    vxw_req <= 1'b0;
+    if (!vxw_we) vxw_rwait <= 1'b1;
+  end
+  if (vxw_rwait && reu_mem_rdata_valid) begin
+    vxw_rwait <= 1'b0;
+    vxw_data  <= vxw_a[0] ? reu_mem_rdata[15:8] : reu_mem_rdata[7:0];
+    vxw_have  <= 1'b1;
+  end
+  // a read: one fetch per held access
+  if (vx_win_wait && !vxw_blk && !(vic_phi2_n && !vic_stall) && !vxw_req && !vxw_rwait) begin
+    vxw_req <= 1'b1; vxw_we <= 1'b0; vxw_a <= vx_win_addr[23:0];
+  end
+  // the cycle ends with the CPU going on: its byte is used up; so it is when the address left the window
+  if ((vic_phi2_n && !vic_stall && cpu_rdy) || !vx_wcpu) vxw_have <= 1'b0;
+  // a write: at the end of its cycle
+  if (vx_wcpu && cpu_we && vic_phi2_n && !vic_stall) begin
+    vxw_req <= 1'b1; vxw_we <= 1'b1; vxw_a <= vx_win_addr[23:0]; vxw_d <= cpu_dout;
+  end
+  if (cpu_reset) begin
+    vxw_have <= 1'b0;                   // an open request still completes (the REU's port must see it through)
+  end
+end
 
 // a read of a CPU held by RDY (pause, cartridge wait) does not happen on the
 // bus for ext_io; one held by BA does (the arbiter maps no I/O for it)
@@ -1255,6 +1413,15 @@ always @(*) begin
 
   reu_mem_dout      = reu_mem_addr[0] ? reu_mem_rdata[15:8] : reu_mem_rdata[7:0];
   reu_mem_ready     = reu_mem_cmd_ready;
+  if (vxw_req || vxw_rwait) begin                     // VIC-X's window has the port (the REU's DMA is not running then)
+    reu_mem_cmd_addr  = {1'b0, vxw_a[23:1]};
+    reu_mem_cmd_we    = vxw_we;
+    reu_mem_cmd_valid = vxw_req;
+    reu_mem_wdata     = {vxw_d, vxw_d};
+    reu_mem_wdata_we  = vxw_a[0] ? 2'b10 : 2'b01;
+    reu_mem_rvalid    = 1'b0;
+    reu_mem_ready     = 1'b0;
+  end
 end
 
 // ---------------------------------------------------------------------------
@@ -1435,6 +1602,14 @@ c64_bus_arbiter c64_bus_arbiter_0 (
   .vic_dbo        (vic_dbo),
   .vic_dbh        (vic_dbh),
   .vic_cen        (vic_cen),
+  .vx_cs          (vx_cs),
+  .vx_addr        (vx_addr),
+  .vx_we          (vx_bwe),
+  .vx_wdata       (vx_wdata),
+  .vx_claim       (vx_claim),
+  .vx_dout        (vx_dout),
+  .vx_win         (vx_wcpu),
+  .vx_win_data    (vxw_data),
 
   .cpu_reset (cpu_reset),
   .cpu_addr  (addr_a),
