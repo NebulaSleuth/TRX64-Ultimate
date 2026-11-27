@@ -21,3 +21,15 @@ out-ue2/
 build_100t/
 # the bench ROMs, fetched by ci/roms.py from the pins of ci/roms.txt (U20 A6); never tracked
 /roms/*.bin
+
+# VIC-X trial: local builds, bundles and the board's access token
+/dist/
+designs/c64_basic/build_vx*
+# files Vivado and the build copy next to the project
+designs/c64_basic/*.mem
+designs/c64_basic/*.bin
+designs/c64_basic/mem/gcr_lut.mem
+designs/c64_basic/mem/start_sectors.mem
+designs/c64_basic/clockInfo.txt
+designs/c64_basic/tight_setup_hold_pins.txt
+designs/c64_basic/vivado_featurestore.json

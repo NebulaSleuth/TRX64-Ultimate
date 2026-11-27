@@ -42,6 +42,20 @@ context as `c64_core` (list in `designs/c64_basic/build.tcl`, `core_read`).
 | HDMI encoder | `cores/icepi/hdmi/hdmi.v`, `*.sv` | c64 (`top.v` instantiates `hdmi` for the 1080p50/60 output; also inside vicii_kawari.v, output unused) | Sameer Puri, hdl-util/hdmi, https://github.com/hdl-util/hdmi (headers name the author); `hdmi.v` "Converted from SystemVerilog to Verilog" | Came with icepi a50750d; upstream commit not recorded | **MIT OR Apache-2.0** (upstream README "dual-licensed under MIT and Apache 2.0", files `LICENSE-MIT`, `LICENSE-APACHE`); licence files copied to `cores/icepi/hdmi/` | Modified by us (T40): `hdmi.v` `RUNTIME`/`MAX_PACKETS` parameters and `vic_code`/`video_rate` inputs, `packet_picker.sv` and `auxiliary_video_information_info_frame.sv` take the VIC code as an input |
 | USB HID host | `cores/icepi/usb_hid_host/rtl/*.v`, `rom/usb_hid_host_rom.mem` (from `rom/ukp.s`) | c64 (instantiated by `c64_top.v`; `c64_core.v` holds it in reset, `usb_rst(1'b1)`; whether Vivado trims it was not checked) | nand2mario, reworked by Mateusz Nalewajski (headers "Copyright 2023 nand2mario, Copyright 2026 Mateusz Nalewajski"); upstream URL not recorded | e49217661b275554807760d4e12097b0f189316a | Apache-2.0 (`cores/icepi/usb_hid_host/LICENSE`; header of `usb_hid_host.v` and `rom/ukp.s`); the two `*_rom.v` files have no header | Unmodified |
 
+## VIC-X: `cores/vicx` (this fork only)
+
+Not in TRX64 Ultimate: this fork adds VIC-X, a graphics and memory extension for the C64, to
+`designs/c64_basic` (see `README.md` and `docs/vicx/`).
+
+| Block | Path | Used in | Origin (author / project, URL) | Version / commit | Licence | Notes |
+|---|---|---|---|---|---|---|
+| VIC-X | `cores/vicx/vicx.vhd`, `vicx_layer.vhd`, `vicx_sprites.vhd` | c64 | Michael Hartman, VIC-X, https://github.com/NebulaSleuth/VIC-X (`hdl/`) | `main` at 98b9eeb | GPL-3.0-or-later (VIC-X's `LICENSE` and README; the files carry no licence header) | Unmodified copies |
+| VIC-X adapters and glue | `cores/vicx/vicx_c64.vhd`, `vicx_mem.v`, `designs/c64_basic/vicx_c64ram.v`, `vicx_ddr.v`, `designs/c64_basic/stubs/*` | c64 | this fork | | GPL-3.0-or-later (SPDX headers) | The stubs stand in for blocks cut to make room (`TRX_CUT` in `build.tcl`) |
+
+For VIC-X the fork also changes `cores/icepi`: `vicii-kawari/hdl/vicii.v`, `pixel_sequencer.v`
+and `vicii_kawari.v` (outputs `pix_border`, `pix_bg`, `pix_ce`), `c64_top.v` and
+`c64_bus_arbiter.v` (VIC-X's bus, its memory port and the XRAM windows).
+
 ## Own SID engine, sampler and audio: `cores/trx_sid`
 
 Own code, every file `SPDX-License-Identifier: GPL-3.0-or-later`; read by every c64 build
@@ -174,7 +188,7 @@ Licences that meet in the c64_basic bitstream:
 
 - GPL-3 / GPL-3.0-or-later: icepi glue and models (m1nl), vicii-kawari (Randy Rossi),
   all of Gideon's blocks and our patches, the boot ROM (derived from Gideon's loader),
-  the overlay fonts.
+  the overlay fonts; in this fork VIC-X (Michael Hartman).
 - CERN-OHL-S v2: reDIP-SID and reDIP-CIA (Dag Lem), modified by us.
 - Apache-2.0: usb_hid_host (nand2mario), if not trimmed.
 - AMD/Xilinx IP terms: GT wizard, primitives (generated, not in the repo).

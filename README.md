@@ -1,3 +1,26 @@
+# TRX64 VIC-X (trial)
+
+**This repository is TRX64 Ultimate with VIC-X added.** It is based on
+[Jondalar/TRX64-Ultimate](https://github.com/Jondalar/TRX64-Ultimate) at commit `bd6e682`
+and keeps that repository's whole history; the work is on branch `vicx`, and `main` is the
+upstream commit it started from. Everything below the line is TRX64 Ultimate's own README,
+unchanged.
+
+What the fork adds: [VIC-X](https://github.com/NebulaSleuth/VIC-X) version 1 (tile and bitmap
+layers, 64 sprites, the DMA engine and blitter, 128 KB of video RAM, XRAM with CPU windows)
+inside the `c64_basic` core for the XC7A50T of the Commodore 64 Ultimate, with some of
+TRX64's own functions cut to make room. It is a trial, tested on one board.
+
+- Notes: `docs/vicx/trx64u-port.md` (the study before the port) and
+  `docs/vicx/trx64u-50t-trial.md` (the builds, what was cut, what was measured on the board).
+- Origin and licence of the added files: `PROVENANCE.md` ("VIC-X") and `LICENSING.md`.
+  VIC-X and this fork's own files are GPL-3.0-or-later, like TRX64 Ultimate's own code.
+- Tools that drive a board over its REST service (`tools/c64u.py`, `run_demo.py`,
+  `run_vicx_tests.py`, `core_restart.py`) take the board's address from the environment
+  variable `C64U_HOST`.
+
+---
+
 # TRX64 Ultimate
 
 A free, alternative firmware for the Ultimate 64 Elite II board and the Commodore 64 Ultimate
