@@ -49,8 +49,8 @@ Not in TRX64 Ultimate: this fork adds VIC-X, a graphics and memory extension for
 
 | Block | Path | Used in | Origin (author / project, URL) | Version / commit | Licence | Notes |
 |---|---|---|---|---|---|---|
-| VIC-X | `cores/vicx/vicx.vhd`, `vicx_layer.vhd`, `vicx_sprites.vhd` | c64 | Michael Hartman, VIC-X, https://github.com/NebulaSleuth/VIC-X (`hdl/`) | `main` at 98b9eeb | GPL-3.0-or-later (VIC-X's `LICENSE` and README; the files carry no licence header) | Unmodified copies |
-| VIC-X adapters and glue | `cores/vicx/vicx_c64.vhd`, `vicx_mem.v`, `designs/c64_basic/vicx_c64ram.v`, `vicx_ddr.v`, `designs/c64_basic/stubs/*` | c64 | this fork | | GPL-3.0-or-later (SPDX headers) | The stubs stand in for blocks cut to make room (`TRX_CUT` in `build.tcl`) |
+| VIC-X | `cores/vicx/vicx.vhd`, `vicx_layer.vhd`, `vicx_sprites.vhd` | c64 | Michael Hartman, VIC-X, https://github.com/NebulaSleuth/VIC-X (`hdl/`) | `main` at 98b9eeb with the licence lines of branch `chore/gpl3` (b3de072) | GPL-3.0-or-later (SPDX and copyright lines in each file; VIC-X's `LICENSE`) | Unmodified copies |
+| VIC-X adapters and glue | `cores/vicx/vicx_c64.vhd`, `vicx_mem.v`, `designs/c64_basic/vicx_c64ram.v`, `vicx_ddr.v`, `designs/c64_basic/stubs/*` | c64 | this fork | | GPL-3.0-or-later (SPDX headers) | The stubs stand in for blocks cut to make room (`TRX_CUT` in `build.tcl`). `stubs/overlay_stub.v` is TRX64U-MultiCore's stub (`cores/neogeo/mono/stubs`, GPL-3.0-or-later), not this fork's; it carries no header there either |
 
 For VIC-X the fork also changes `cores/icepi`: `vicii-kawari/hdl/vicii.v`, `pixel_sequencer.v`
 and `vicii_kawari.v` (outputs `pix_border`, `pix_bg`, `pix_ce`), `c64_top.v` and

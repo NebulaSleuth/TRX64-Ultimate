@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Run build.tcl here with the Windows Vivado (the CI's way is tools/vivado.sh, a container). run_vivado.sh <build dir> [VAR=value ...]
 b=$1; shift
 cd "$(dirname "$0")"

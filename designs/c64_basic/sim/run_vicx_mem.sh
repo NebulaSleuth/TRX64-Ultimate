@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Bench of VIC-X with its memory adapter (tb_vicx_mem.v) in Vivado's simulator (VHDL-2008 and Verilog together).
 #   sh designs/c64_basic/sim/run_vicx_mem.sh [work dir]     prints the bench's lines; exit 0 only on "VERDICT PASS"
 set -e
