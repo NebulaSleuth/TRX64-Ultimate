@@ -30,6 +30,13 @@
 // window is black until then. tools/hdmi_modes.py check proves for every row and scale that a VIC line is complete at least 3 lines
 // before its first output pixel and read for the last time at least 3 lines before the ring comes round to it again.
 //
+// The lock is checked: the output frame lasts exactly one VIC frame, so while `locked` every later toggle arrives on the output line the
+// align put there (t_cy = yact0, a pixel or two left of the active origin). A toggle that arrives on another line means the VIC's frame
+// has moved under the lock (its timing was restarted after the align; seen on the board: a start into a saved NTSC System Mode showed
+// the picture wrapped by half a frame until the next mode switch). After three such toggles in a row the frame is aligned again at that
+// toggle, as after a change of the align line. A move of less than one output line is not seen and does no harm (the ring's margins are
+// 3 VIC lines).
+//
 // While blank is set (the machine pause stops the VIC) the window is black: the ring holds only the last 64 lines. c64_core resumes
 // the VIC after whole frames, so the lock still holds afterwards.
 module vic_scaler #(
@@ -133,12 +140,19 @@ module vic_scaler #(
     // the geometry and the align line of the mode and scale (both static while a frame runs)
     reg  [8:0] al_want = 9'd0, al_pend = 9'd0, al_have = 9'd0;
     reg        post = 1'b0;             // the ce after the one that took the align: the next pixel is the active origin
+    reg  [1:0] off = 2'd0;              // toggles in a row that came on another output line than the align's (see the lock check above)
     always @(posedge clk) begin
         geom    <= hm_geom(mode, scale);
         al_want <= hm_align(mode, scale);
         if (rst) begin
-            locked <= 1'b0; align <= 1'b0; post <= 1'b0;
+            locked <= 1'b0; align <= 1'b0; post <= 1'b0; off <= 2'd0;
         end else begin
+            if (!locked || align) off <= 2'd0;
+            else if (frame_seen && frame_line == al_have && al_want == al_have) begin
+                if (t_cy == yact0) off <= 2'd0;
+                else if (off != 2'd2) off <= off + 2'd1;
+                else begin off <= 2'd0; locked <= 1'b0; align <= 1'b1; al_pend <= frame_line; end
+            end
             if (locked && al_want != al_have) locked <= 1'b0;
             if (!locked && !align && frame_seen && frame_line == al_want) begin align <= 1'b1; al_pend <= frame_line; end
             if (align && ce) begin align <= 1'b0; locked <= 1'b1; al_have <= al_pend; end

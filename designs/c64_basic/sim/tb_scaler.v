@@ -13,13 +13,17 @@
 // lock is dropped and taken again within two VIC frames, else it holds; then NF frames are checked with S.
 // +extra (T59, T62 G09): then the palette is rewritten through the bus port during a vertical blanking and one frame must show the
 // new colours; then scan = 1 and one frame must show the last output line of every VIC line at 25 % (each channel >> 2).
+// +shift=L: after the checked frames the VIC's raster jumps L lines on (its timing restarted under the lock): the scaler must drop
+// the lock within 4 VIC frames and take it again within 2; then NF frames are checked.
 // +mut=N, the negative controls (each run must FAIL): 1 the align line 10 lines early (a pixel read before the VIC wrote it), 2 the
-// align line 70 lines late (the ring overtaken), 3 the horizontal step hd one larger (wrong pixels, window size).
+// align line 70 lines late (the ring overtaken), 3 the horizontal step hd one larger (wrong pixels, window size), 4 (with +shift) the
+// lock check off (the shifted frame keeps the lock).
 `timescale 1ns/1fs
 module tb;
 `include "hdmi_modes.vh"
     localparam X0 = 96, Y0 = 16, Y0_60 = 31;      // vic_scaler.v, tools/hdmi_modes.py
-    integer m, sc, sc2, extra, NF, mut;
+    integer m, sc, sc2, extra, NF, mut, shift;
+    reg     shift_req = 0;
     integer fam, XMAX, YMAX, N, M, g, ha, va, htot, vtot, xa0, ya0, wln;
     real    dot4x, ft, hv, hp;
     reg vclk = 0, clk = 0;
@@ -30,6 +34,7 @@ module tb;
         extra = $test$plusargs("extra");
         if (!$value$plusargs("nf=%d", NF)) NF = 2;
         if (!$value$plusargs("mut=%d", mut)) mut = 0;
+        if (!$value$plusargs("shift=%d", shift)) shift = 0;
         fam = m >= 6;
         dot4x = fam ? 50.0e6 * 47.125 / 3.0 / 24.0 : 50.0e6 * 56.75 / 3.0 / 30.0;   // NTSC / PAL (mode_ctl.v)
         case (m)        // the CDCE's N / M per row (hdmi_modes.vh hm_cdce_lock, tools/hdmi_modes.py)
@@ -55,6 +60,7 @@ module tb;
             if (x == XMAX) begin x <= 0; y <= (y == YMAX) ? 0 : y + 1; end
             else x <= x + 1;
         end
+        if (shift_req) begin y <= (y + shift) % (YMAX + 1); shift_req = 0; end
     end
     wire [3:0] pix = x[3:0] ^ y[3:0];
     // the ring's content as the bench sees it: the raster line last written into each slot (slot = the window row, the raster line
@@ -239,6 +245,18 @@ module tb;
         check_frames(NF);
         $display("mode %0d (%0dx%0d, %0dx%0d x%0d) scale %0d: window %0dx%0d at (%0d, %0d), steps %0d/%0d %0d/%0d, align line %0d, %0d frames checked",
                  m, ha, va, htot, vtot, g, sc, ww, wh, xw0, yw0, hn, hd, vn, vd, hm_align(m, sc), NF);
+        if (shift > 0) begin
+            if (mut == 4) force dut.off = 2'd0;
+            @(negedge vclk); shift_req = 1;
+            t = 0;
+            while (locked && t < 4 * g * htot * vtot) begin @(posedge clk); t = t + 1; end
+            if (locked) fail("the lock held though the VIC frame moved (lines)", shift, 0);
+            t = 0;
+            while (!locked && t < 2 * g * htot * vtot) begin @(posedge clk); t = t + 1; end
+            if (!locked) fail("no lock again within 2 frames after the VIC frame moved", 0, 1);
+            check_frames(NF);
+            $display("VIC frame moved by %0d lines: aligned again, %0d frames checked", shift, NF);
+        end
         if (sc2 >= 0) begin
             a1 = hm_align(m, sc); a2 = hm_align(m, sc2);
             change_scale(sc2);
@@ -269,7 +287,8 @@ module tb;
             scan_chk = 0;
             $display("palette (T59) and scan lines (T62 G09): 1 frame each checked");
         end
-        if (fails == 0) $display("PASS scaler mode %0d scale %0d%0s%0s", m, sc, sc2 >= 0 ? " +change" : "", extra ? " +palette +scan" : "");
+        if (fails == 0) $display("PASS scaler mode %0d scale %0d%0s%0s%0s", m, sc, shift > 0 ? " +shift" : "", sc2 >= 0 ? " +change" : "",
+                                 extra ? " +palette +scan" : "");
         else $display("FAIL scaler mode %0d scale %0d: %0d checks", m, sc, fails);
         $finish;
     end

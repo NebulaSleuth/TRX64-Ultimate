@@ -11,6 +11,7 @@ mkdir -p "$out"
 iverilog -g2012 -y "$d" -y "$d/sim" -I "$d" -o "$out/tb.vvp" "$d/sim/tb_scaler.v"
 cases="0:0 0:1:2 0:2 1:0 1:1 1:2 2:0 2:1:2:x 2:2 6:0 6:1 6:2 7:0 7:1 7:2 8:0 8:1:0:x 8:2 9:0:1 9:1 9:2"
 ctls="2:1:1 0:1:2 8:2:3"
+shifts="8:1:100 2:1:57 6:0:1"      # row:scale:lines the VIC frame moves under the lock (it must be aligned again)
 jobs=${JOBS:-4}
 for c in $cases; do
   m=$(echo $c | cut -d: -f1); s=$(echo $c | cut -d: -f2); s2=$(echo $c | cut -d: -f3); x=$(echo $c | cut -d: -f4)
@@ -21,6 +22,11 @@ for c in $ctls; do
   m=$(echo $c | cut -d: -f1); s=$(echo $c | cut -d: -f2); u=$(echo $c | cut -d: -f3)
   echo "ctl${u}_m${m}_s${s} +mode=$m +sc=$s +mut=$u +nf=1"
 done >> "$out/cases.txt"
+for c in $shifts; do
+  m=$(echo $c | cut -d: -f1); s=$(echo $c | cut -d: -f2); l=$(echo $c | cut -d: -f3)
+  echo "shift${l}_m${m}_s${s} +mode=$m +sc=$s +shift=$l"
+done >> "$out/cases.txt"
+echo "ctl4_m8_s1 +mode=8 +sc=1 +shift=100 +mut=4 +nf=1" >> "$out/cases.txt"
 # each line: <log> <args>; xargs runs JOBS of them at once
 xargs -P "$jobs" -L 1 sh -c 'log=$0; cd "'"$d/sim"'" && timeout 1800 nice -n 15 vvp -n "'"$out/tb.vvp"'" "$@" > "'"$out"'/$log.log" 2>&1 || true' < "$out/cases.txt"
 fail=0
@@ -36,5 +42,12 @@ for c in $ctls; do
   if grep -q "^FAIL scaler mode" "$l"; then echo "control +mut=$u (mode $m scale $s) caught: $(grep -m1 '^FAIL mode' "$l" | sed 's/^FAIL mode [0-9]* scale [0-9]*: //')"
   else echo "FAIL control +mut=$u (mode $m scale $s) not caught"; fail=1; fi
 done
+for c in $shifts; do
+  m=$(echo $c | cut -d: -f1); s=$(echo $c | cut -d: -f2); l=$(echo $c | cut -d: -f3)
+  f="$out/shift${l}_m${m}_s${s}.log"
+  if grep -q "^PASS scaler" "$f"; then grep -h "^VIC frame moved" "$f"; else grep -h "^FAIL" "$f" | head -5; echo "FAIL scaler m$m s$s shift $l"; fail=1; fi
+done
+if grep -q "^FAIL scaler mode" "$out/ctl4_m8_s1.log"; then echo "control +mut=4 (mode 8 scale 1, shift 100) caught: $(grep -m1 '^FAIL mode' "$out/ctl4_m8_s1.log" | sed 's/^FAIL mode [0-9]* scale [0-9]*: //')"
+else echo "FAIL control +mut=4 (mode 8 scale 1, shift 100) not caught"; fail=1; fi
 [ $fail = 0 ] || { echo "FAIL scaler"; exit 1; }
-echo "PASS scaler (7 rows x 3 scales, 4 scale changes, palette and scan lines, 3 controls caught)"
+echo "PASS scaler (7 rows x 3 scales, 4 scale changes, palette and scan lines, 3 moved VIC frames, 4 controls caught)"

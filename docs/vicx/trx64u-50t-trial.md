@@ -307,7 +307,7 @@ window's byte on the bus.
   $C000-$DFFF) nor the cartridge's selects. Consequence: a WRITE in a window laid over a cartridge's ROML/ROMH also reaches the
   cartridge (reads get the window's byte).
 - On the interim vx15 bigworld and blitter start and show their status lines, desktop starts (no text to read back).
-- vx16 (`build_vx16`, version 0.3.1-vicx12, `dist/trx64vx-vx16-windows.cor`, on the card as `/SD/cores/trx64vx.cor`): 29,438 LUT
+- vx16 (`build_vx16`, version 0.3.1-vicx12, `dist/trx64vx-vx16-windows.cor`, on the card as `/SD/cores/trx64vx.cor` until vx17, below): 29,438 LUT
   (90.3 %), 71 tiles, WNS +0.008 ns on the second placement pass. On the board: 30 of 33 tests pass, t27_windows among them; the
   three left are the expected ones (t02 wants VIC-X off, t04 check 06, t23 written for 32 sprites a line). t05, t28 and t27 pass
   again after all eight demos. bigworld, blitter, desktop, parallax, sixteen, wide, gallery, bullets (64 sprites) start; parallax's
@@ -333,3 +333,32 @@ window's byte on the bus.
   do more than a frame of work a step on both machines; the demo's load readout shows the lines since the frame start modulo one
   frame, so 115 % reads as "CPU 15%". DMA speed, tests/hw/dma_bench.s, raster lines (C64U / MiSTer): A 156/191, B 156/191,
   C 80/127, D 156/191, E 46/57, F 204/253, G 93/164, H 204/253: the C64U's DDR2 path is the faster one.
+
+### Start into a saved NTSC System Mode: picture wrapped (vx17, 2026-11-27)
+
+Seen on the screen with vx16: after a start with NTSC as the saved System Mode the picture was wrapped vertically by about half a
+frame (the top of the C64 picture in the middle of the screen, 128-134 lines off). Switching to PAL in the menu put it right, and
+switching back to NTSC did not bring it back. The machine itself was fine (screen memory read over REST was a normal READY screen).
+
+Cause, as far as it is known: `vic_scaler.v` starts the HDMI frame once, at a VIC frame toggle on the align line, and then trusts
+it, because one output frame lasts exactly one VIC frame. `locked` dropped only on a reset of the pixel side or a change of the
+align line. On that start the VIC's frame moved after the align (its timing restarted under a lock that stayed), and nothing
+noticed. A mode switch at run time resets the pixel side and aligns again, which is why it repaired itself. **Which event of the
+start moves the VIC after the align is not found.** The upstream board test for System Modes (T40-M) switches at run time only.
+
+Fix, in the scaler and not at the unknown source: while locked, every VIC frame toggle must arrive on the output line the align
+put it on (`t_cy == yact0`). Three toggles in a row on another line drop the lock and align again at that toggle. A move of less
+than one output line is not seen and does not matter (the ring's margins are 3 VIC lines).
+
+- Bench: `sim/tb_scaler.v` has `+shift=L` (the VIC's raster jumps L lines under the lock; the lock must drop within 4 VIC frames
+  and be back within 2, then the frames are checked as usual) and `+mut=4` (the miss counter held at 0; must fail).
+  `sim/scaler/run.sh` runs three shift cases and the control. iverilog is not on this machine, so the cases were run by hand in
+  ModelSim ASE 17.0: 1080p60 Fit shift 100, 1080p50 Fit shift 57 and 480p60 Integer shift 1 pass, the control fails as it must,
+  two of the scale-change cases still pass with no align they should not have. **The whole `run.sh` (21 cases) has not been run.**
+- `build_vx17` (same cuts as vx16): 29,441 LUT (90.3 %), 71 tiles, WNS +0.011 ns on the first pass. Version 0.3.1-vicx13,
+  `dist/trx64vx-vx17-relock.cor`, on the card as `/SD/cores/trx64vx.cor`.
+- On the board, loaded with `tools/core_restart.py`: the start into NTSC shows the picture in place (seen on the screen).
+- Not checked: a real power cycle into NTSC (the restart went through the host menu); the base TRX64 core without VIC-X, which
+  has the same scaler logic; whether anything runs the VIC off its phase for three frames or more on purpose (it would now cost
+  an align each time). The VIC-X window in `c64_top.v` (x 136-455, lines 51-250) is still the PAL calibration; its place in NTSC
+  has not been looked at.
