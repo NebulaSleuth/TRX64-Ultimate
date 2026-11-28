@@ -1,0 +1,89 @@
+# Building and releasing the VIC-X core
+
+The core is "C64 with VIC-X" (id `c64vicx`, tile `VICX`): TRX64 Ultimate's `c64_basic` with VIC-X v1, as a large
+MultiCore bundle (`.cor`) for the Commodore 64 Ultimate (XC7A50T). This file is the recipe; what was measured is in
+`trx64u-50t-trial.md` and in `builds/<variant>/`.
+
+## Branches
+
+| Branch | Holds |
+|---|---|
+| `main` | upstream TRX64 Ultimate, the commit the fork started from |
+| `c64vicx` | the common base: everything of the port, the recipe, this file |
+| `eth` | `c64vicx` + `vicx.env` for the Ethernet variant + its build reports |
+| `wifi` | `c64vicx` + `vicx.env` for the WiFi variant + its build reports |
+
+Only one network fits next to VIC-X on this FPGA. `eth` and `wifi` differ in two lines of `vicx.env`
+(`VICX_VARIANT`, and `wifi` or `eth` in `VICX_CUT`) and in `docs/vicx/builds/`. A fix goes to `c64vicx` and is merged
+into both; nothing but those two lines and the reports is ever committed on a variant branch alone.
+
+## One command
+
+On the variant's branch, from Git Bash:
+
+    VIVADO='<Vivado installation>\bin\vivado.bat' tools/vicx_release.sh --reports
+
+It builds the bitstream (Vivado, 20 minutes to two hours), the application and the bundle, and writes
+`dist/c64vicx-<variant>.cor`, the file that goes into `/SD/cores/` on the card. `--reports` copies the build's figures
+to `docs/vicx/builds/<variant>/` (commit them with the release). For a bitstream that is already built:
+
+    tools/vicx_release.sh --bit designs/c64_basic/<build dir>/c64_basic.bit --bit-commit <8 hex> --reports
+
+Needs: Vivado (2026.2 was used; `run_vivado.sh` says how it is found), docker, python. Nothing of a released
+`trx64u.cor` is used.
+
+What the bundle records (print it with `python tools/vicx_stamp.py <file.cor>`): `id`, `name`, `short`, `version`
+(`<VICX_VERSION>-<variant>`), `bit_commit` (the commit the bitstream was built from), `vicx_source` (the commit the
+application and the bundle were made from), `vicx_commit` (VIC-X `main`), `vicx_cut` (the cut list), `vicx_variant`,
+and the size and SHA-256 of every part.
+
+## What the steps are
+
+1. **Bitstream**: `designs/c64_basic/run_vivado.sh <dir> TRX_SID=... TRX_CUT="..."` with the values of `vicx.env` and a
+   cache folder per variant (`.cache/<variant>`; two builds into one cache at the same time lose both). `build.tcl` runs
+   one placement and, if timing misses, up to two more with other directives from the same checkpoint and keeps the
+   best. The release stops if the worst setup slack is negative or the build's cut list is not `vicx.env`'s.
+2. **Application**: `software/trx64u`, this repository's copy of the trx64u application part, against the SDK pinned in
+   `software/trx64u/sdk.pin` (fetched from the public builds repository and checked against the pinned SHA-256 by
+   `fetch_sdk.sh --release`), compiled and linked in the build image the upstream CI uses (pinned by digest in
+   `tools/vicx_release.sh`). The container sees `software/`, `tools/`, `ci/` and `designs/c64_basic/mem` only.
+3. **Bundle**: `software/trx64u/pack_cor.sh` with `COR_ID`, `COR_NAME`, `COR_SHORT` from `vicx.env`, then
+   `tools/vicx_stamp.py` adds the `vicx_*` keys and the SDK's `cor_pack.py check` reads the result back.
+
+## Where the name comes from
+
+The host shows the manifest's `name` and `short`. The application starts the machine only when the manifest's name
+is the name in the core's descriptor (`coreapp/src/start.cc`, `bundle_names`; the id decides instead only when the
+descriptor has a `core_id`, which this one has not). In the application this tree builds, the descriptor is data:
+`software/trx64u/base/desc.toml`, compiled into the bundle's record 6. `pack_cor.sh` writes `COR_NAME` into a copy of
+that file, so the manifest and the descriptor always agree. The gateware's own ID (`TRX2`) is unchanged: it is the same
+machine to the application's drivers.
+
+Not changed on purpose: the descriptor's `folder` (`c64`: where the ROMs are looked for), its `hooks` library name,
+and no `core_id` (with one, the application would keep its start settings under another folder in flash).
+Settings are kept per bundle file name (`/SD/cores/<file name>/`), so a bundle under a new file name starts with
+default settings.
+
+The released `trx64u.cor` this core was packed from before (`tools/vicx_cor.py`, still here for comparison) holds an
+older application with the descriptor compiled in; there the name could not be changed without rebuilding it.
+
+## Keeping in step with upstream
+
+- Merge `upstream/main` into `c64vicx`, then `c64vicx` into `eth` and `wifi`.
+- The fork's changes to upstream files are few: `cores/icepi/c64_top.v`, `c64_bus_arbiter.v`, three Kawari files,
+  `designs/c64_basic/top.v`, `c64_core.v`, `vic_scaler.v`, `build.tcl` (the cut list), and for the identity
+  `software/trx64u/pack_cor.sh` (about ten lines: the three names from the environment, the descriptor's copy).
+  `desc.toml` is not edited.
+- When upstream moves `sdk.pin`, the application follows by itself; if the build image changes, take the new digest
+  from `.github/workflows/matrix.yml` into `tools/vicx_release.sh`.
+- If upstream renames its core (`name = "TRX64U"` or `title = "TRX64 C64"` in `desc.toml`), `pack_cor.sh` stops with
+  "no [core] name line to replace": adjust its two `sed` patterns.
+- `cores/vicx/vicx.vhd`, `vicx_layer.vhd`, `vicx_sprites.vhd` are copies of VIC-X `main` `hdl/`; after refreshing
+  them change the commit in `PROVENANCE.md` and `VICX_COMMIT` in `vicx.env`.
+
+## On the board
+
+Copy the bundle to `/SD/cores/`. The host starts only entries of its boot menu: add the file once in the host's file
+browser (F3, the file, A). After that a new build under the same file name starts from the same entry.
+`tools/core_restart.py --cor <file> [--upload dist/<file>]` returns to the host and starts that entry over the
+network; `tools/run_vicx_tests.py` and `tools/run_demo.py` run the conformance tests and demos.

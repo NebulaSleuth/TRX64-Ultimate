@@ -1,16 +1,28 @@
-# TRX64 VIC-X (trial)
+# C64 with VIC-X: a core for the Commodore 64 Ultimate under MultiCore
 
-**This repository is TRX64 Ultimate with VIC-X added.** It is based on
-[Jondalar/TRX64-Ultimate](https://github.com/Jondalar/TRX64-Ultimate) at commit `bd6e682`
-and keeps that repository's whole history; the work is on branch `vicx`, and `main` is the
-upstream commit it started from. Everything below the line is TRX64 Ultimate's own README,
-unchanged.
+**This repository is TRX64 Ultimate with VIC-X added, released as a core of its own.** It is based on
+[Jondalar/TRX64-Ultimate](https://github.com/Jondalar/TRX64-Ultimate) at commit `bd6e682` and keeps that
+repository's whole history; `main` is the upstream commit it started from. Everything below the line is
+TRX64 Ultimate's own README, unchanged.
 
-What the fork adds: [VIC-X](https://github.com/NebulaSleuth/VIC-X) version 1 (tile and bitmap
-layers, 64 sprites, the DMA engine and blitter, 128 KB of video RAM, XRAM with CPU windows)
-inside the `c64_basic` core for the XC7A50T of the Commodore 64 Ultimate, with some of
-TRX64's own functions cut to make room. It is a trial, tested on one board.
+What the fork adds: [VIC-X](https://github.com/NebulaSleuth/VIC-X) version 1 (tile and bitmap layers, 64 sprites
+with 16 on a line, the DMA engine and blitter, 128 KB of video RAM, XRAM with CPU windows) inside the `c64_basic`
+core for the XC7A50T of the Commodore 64 Ultimate, with some of TRX64's own functions cut to make room
+(the Timewarp ring, the UDP streams, the sampler, the cartridge write-back models, part of the debugger). It is
+tested on one board.
 
+The core is released from two branches, because only one network fits next to VIC-X:
+
+| Branch | Network | Bundle |
+|---|---|---|
+| `eth` | Ethernet (no WiFi) | `c64vicx-eth.cor` |
+| `wifi` | WiFi (no Ethernet) | `c64vicx-wifi.cor` |
+
+Both come from the common branch `c64vicx` and differ in `vicx.env` (and in the build reports kept under
+`docs/vicx/builds/`). The bundle carries its own name ("C64 with VIC-X", id `c64vicx`, tile `VICX`) and is built
+from this repository alone: bitstream, application and bundle by one command, `tools/vicx_release.sh`.
+
+- Building and releasing, and keeping in step with upstream: `docs/vicx/RELEASE.md`.
 - Notes: `docs/vicx/trx64u-port.md` (the study before the port) and
   `docs/vicx/trx64u-50t-trial.md` (the builds, what was cut, what was measured on the board).
 - Origin and licence of the added files: `PROVENANCE.md` ("VIC-X") and `LICENSING.md`.

@@ -79,7 +79,17 @@ A="$HERE/build/app"
 [ "$(cat "$A/.sdk" 2>/dev/null)" = "$(pin sdk_tarball_sha256)" ] || rm -rf "$A"   # objects of another SDK would stay (build.sh says why)
 mkdir -p "$A"
 pin sdk_tarball_sha256 > "$A/.sdk"
-python3 -I - "$SDK/tools" "$TB" "$A/desc.bin" "$HERE/base/menu.toml" "$HERE/base/desc.toml" <<'PY'
+# VIC-X fork: the bundle's identity from the environment (tools/vicx_release.sh sets it from vicx.env); unset, everything is upstream's trx64u.
+#   COR_ID, COR_NAME, COR_SHORT: the manifest's id, name and tile name. COR_TITLE: the descriptor's title (default: the name).
+# The application starts a core only when the manifest's name is the descriptor's (coreapp start.cc, bundle.cc), so COR_NAME also replaces
+# desc.toml's [core] name, in a copy: the record the app is linked against and the .cor's record 6 are made from that one copy.
+DESC="$HERE/base/desc.toml"
+if [ -n "${COR_NAME:-}" ]; then
+    DESC="$A/desc.toml"
+    sed -e "s|^name = \"TRX64U\"|name = \"$COR_NAME\"|" -e "s|^title = \"TRX64 C64\"|title = \"${COR_TITLE:-$COR_NAME}\"|" "$HERE/base/desc.toml" > "$DESC"
+    grep -q "^name = \"$COR_NAME\"" "$DESC" || { echo "pack_cor.sh: desc.toml has no [core] name line to replace" >&2; exit 1; }
+fi
+python3 -I - "$SDK/tools" "$TB" "$A/desc.bin" "$HERE/base/menu.toml" "$DESC" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
 import descrec
@@ -115,9 +125,9 @@ ONL="$HERE/build/online/online.u2a"
 [ -s "$ONL" ] || { echo "pack_cor.sh: no $ONL: run build.sh (or pack_cor.sh without --no-build)" >&2; exit 1; }
 
 mkdir -p "$(dirname "$OUT")"
-python3 -I "$SDK/tools/cor_pack.py" pack-large -o "$OUT" --id trx64u --name TRX64U --version "$VER" \
+python3 -I "$SDK/tools/cor_pack.py" pack-large -o "$OUT" --id "${COR_ID:-trx64u}" --name "${COR_NAME:-TRX64U}" ${COR_SHORT:+--short "$COR_SHORT"} --version "$VER" \
     --bit "$BIT" --app "$A/app.bin" --heap 0 --sizes "$TB" --icon "$HERE/base/icon.rgb565" \
-    --desc "$HERE/base/menu.toml" --desc "$HERE/base/desc.toml" \
+    --desc "$HERE/base/menu.toml" --desc "$DESC" \
     --lib "$HERE/build/trx64u/trx64u.u2a" --lib "$HERE/build/ring/ring.u2a" --lib "$HERE/build/monitor/monitor.u2a" --lib "$ONL" \
     --files "$F" --ops "$HERE/base/ops_trx64u.txt" --bit-commit "$BITC" --app-commit "$(pin source_commit)" > "$A/pack.log" 2>&1 \
     || { cat "$A/pack.log" >&2; exit 1; }
