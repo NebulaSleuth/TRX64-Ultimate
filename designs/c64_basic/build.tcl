@@ -114,6 +114,8 @@ set core_files [concat [trx_tree $core] [trx_tree $vicx] [glob stubs/*.v] [trx_t
 set core_synth [list -include_dirs [list $core $kawari $core/c64_redip_sid/reDIP-SID/gateware] -generic VICX_VRAM_BITS=$vx_vram -generic VICX_FEAT=$vx_feat -generic VICX_BLIT=$vx_blit -generic VICX_INFLIGHT=$vx_inflight]
 # the cut list is part of what the core is made of: a define (unused by the sources) carries it into the cached checkpoint's key
 lappend core_synth -verilog_define VICX_CUT_[join [lsort $cut] _]=1
+# VIC-X is in (cores/icepi/c64_top.v `ifdef TRX_VICX; the Verilator benches build that file without it)
+lappend core_synth -verilog_define TRX_VICX
 # T25.4 (Alex 2026-10-07): the 8-SID reDIP is the default, so CI builds it for the hearing test;
 # TRX_SID=redip2 builds the 2-SID reDIP of before.
 if {![info exists ::env(TRX_SID)] || $::env(TRX_SID) eq "" || $::env(TRX_SID) eq "redip8"} {

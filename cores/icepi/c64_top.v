@@ -634,6 +634,8 @@ assign sb_cpu_bus = !reu_dma_active && !ext_dma_cyc;
 // step a data port twice); a write, the REU's cycle and the app's DMA cycle always are. With the turbo engine driving the CPU the
 // bus cycle is not the CPU's: no strobes then (turbo and VIC-X do not go together).
 wire        vx_cs, vx_bwe, vx_claim, vx_irq;
+wire        vx_win_hit;         // VIC-X's window decode (used by the XRAM windows below)
+wire [24:0] vx_win_addr;
 wire  [9:0] vx_addr;
 wire  [7:0] vx_wdata, vx_dout;
 reg   [2:0] vx_ph = 3'd0;
@@ -670,6 +672,9 @@ wire [24:0] vxp_addr;
 wire [15:0] vxp_din;
 wire  [1:0] vxp_be;
 wire [63:0] vxp_rdata;
+// TRX_VICX (set by designs/c64_basic/build.tcl) puts VIC-X in. Without it the two blocks are left out and their outputs idle:
+// the machine is the stock one, and the benches that compile this file with Verilator (VIC-X is VHDL-2008) build as before.
+`ifdef TRX_VICX
 vicx_mem #(.INFLIGHT(VICX_INFLIGHT)) vicx_mem_0 (
   .clk(clk), .rst(cpu_reset),
   .vx_req(vxp_req), .vx_we(vxp_we), .vx_addr(vxp_addr), .vx_din(vxp_din), .vx_be(vxp_be),
@@ -680,8 +685,13 @@ vicx_mem #(.INFLIGHT(VICX_INFLIGHT)) vicx_mem_0 (
   .c_req_tgl(vxc_req_tgl), .c_we(vxc_we), .c_addr(vxc_addr), .c_wdata(vxc_wdata), .c_be(vxc_be),
   .c_done_tgl(vxc_done_tgl), .c_rdata(vxc_rdata)
 );
+`else
+assign {vxm_req_tgl, vxm_we, vxm_unit0, vxm_unit1, vxm_half, vxm_widx, vxm_wdata, vxm_be} = 0;
+assign {vxc_req_tgl, vxc_we, vxc_addr, vxc_wdata, vxc_be} = 0;
+`endif
 // XRAM is the REU's memory: its size in MB when the REU is there and has 1 MB or more (reu_size 3 = 1 MB ... 7 = 16 MB)
 wire  [7:0] vx_xram_mb = (reu_present && reu_size >= 3'd3) ? (8'd1 << (reu_size - 3'd3)) : 8'd0;
+`ifdef TRX_VICX
 vicx_c64 #(.VRAM_BITS(VICX_VRAM_BITS), .EXT(VICX_VRAM_BITS >= 17 ? 1 : 0), .FEAT(VICX_VRAM_BITS >= 17 ? VICX_FEAT : (VICX_FEAT & 7)),
            .BLIT(VICX_VRAM_BITS >= 17 ? VICX_BLIT : 0)) vicx_0 (
   .clk(clk), .reset(cpu_reset),
@@ -696,6 +706,10 @@ vicx_c64 #(.VRAM_BITS(VICX_VRAM_BITS), .EXT(VICX_VRAM_BITS >= 17 ? 1 : 0), .FEAT
   .vx_ack(vxp_ack), .vx_rdata(vxp_rdata), .vx_rvalid(vxp_rvalid), .vx_miss(),
   .bus_addr(cpu_addr), .win_hit(vx_win_hit), .win_addr(vx_win_addr)
 );
+`else
+assign {vx_claim, vx_dout, vx_irq, vx_halt, vx_win_hit, vx_win_addr} = 0;
+assign vx_pix_rgb = 24'h000000;
+`endif
 assign vic_irq = vic_irq_ii | vx_irq;
 
 // ---------------------------------------------------------------------------
@@ -706,8 +720,6 @@ assign vic_irq = vic_irq_ii | vx_irq;
 // A READ waits: the CPU is held by RDY (as BA holds it: it repeats the read cycle) until the byte is here, then takes it from the
 // bus. The VIC-II is never stalled, the raster keeps its time; a windowed read costs the CPU one cycle more, sometimes two.
 // A WRITE is posted at the end of its cycle (the DDR2 takes it well inside the next one).
-wire        vx_win_hit;
-wire [24:0] vx_win_addr;
 // The decode is registered (vx_wcpu is a register and nothing else): it goes into the arbiter's memory map, the longest path of
 // the machine. It follows the CPU's address one clock behind, exactly as the arbiter's own view of the CPU does (addr_a).
 // The CPU core steps at phi2_l, about 280 ns AFTER phi2_n took the bus (cpu6510.v): between the two the address is still the
