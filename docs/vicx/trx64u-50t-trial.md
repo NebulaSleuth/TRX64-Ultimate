@@ -244,7 +244,9 @@ What three builds without a menu taught:
   The ESP32 sends button packets without being spoken to.
 - A stand-in for a block the application drives has to keep its register behaviour: one that only acknowledged the bus read
   "transmitter not ready" for ever, and the application's WiFi task ran out of buffers (`NO BUFFER TO TRANSMIT ANYTHING`,
-  start-up 15 s). `stubs/ethernet_stub.vhd` (TRX_CUT `eth`, for a WiFi build) is still of that kind: to redo before use.
+  start-up 15 s). `stubs/ethernet_stub.vhd` (TRX_CUT `eth`, for a WiFi build) was still of that kind;
+  redone on 2026-11-28: the capability bit `CAPAB_ETH_RMII` goes with the MAC, so the application makes no Ethernet interface at
+  all (the file's header says what was read).
 - `dbg` (all of `trx_dbg` out) was never shown to break anything, but its run control is what PAUSE and the steps use;
   `dbgslim` (`tools/vicx_dbg_slim.py`: the original without the exec bitmap, watch units and `CYC_CMP`, about 240 LUT of 690)
   is the cut to use.
