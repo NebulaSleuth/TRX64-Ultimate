@@ -37,7 +37,7 @@ Nothing was synthesised.
    their figures]. If VRAM is in DDR2 (the 50T case), the layer and sprite fetch needs pipelining or 16-byte requests.
 5. **The video path is 4 bits wide** (`pix_color[3:0]` into a 4-bit line ring) [V]. VIC-X produces 24-bit RGB. A
    large core can widen its own copy of `vic_scaler` without a contract change [V/I].
-6. **Licences are compatible** (GPL-2.0-or-later VIC-X combined into a GPL-3.0 bitstream) [V/I]. See §5.
+6. **Licences are compatible** (VIC-X is GPL-3.0-or-later since 2026-11-27, GPL-2.0-or-later when this was written; either combines into a GPL-3.0 bitstream) [V/I]. See §5.
 
 Rough effort for a 100T fork with full VIC-X: **6-10 weeks** of focused work, plus board time we do not have (no 100T
 Ultimate here). For a 50T attempt: similar effort, with a real chance it never routes.

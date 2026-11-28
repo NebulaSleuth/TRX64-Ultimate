@@ -323,8 +323,8 @@ window's byte on the bus.
   FRAME in both directions (the scene took about 28 s instead of 15). Suspected, not shown: the frame strobe (c64_top.v, vic_pix_y
   reaching 0) comes before $D011/$D012 roll over, so the demo's `frame` takes the frame as noticed late and waits for the next.
 - Desktop demo, 2026-11-27: the USB mouse does not move the pointer on the C64U. Not this build: the TRX64 core has no paddle or
-  1351 path at all (POTX/POTY come from c64_keyboard's gamepad buttons only; the maker's board-test log says "als 1351 am C64
-  bleiben POTX/POTY $FF - erwartet, T47 nicht gebaut", and T47 is shelved). A probe PRG read $FF on both ports' paddles
+  1351 path at all (POTX/POTY come from c64_keyboard's gamepad buttons only; the maker's board-test log says, translated from
+  German, "as a 1351 on the C64, POTX/POTY stay $FF: expected, T47 not built", and T47 is shelved). A probe PRG read $FF on both ports' paddles
   throughout. The demo's joystick-in-port-2 control is the way to use it there.
 - "Half-rate pacing" closed, 2026-11-27: not a fault of the port. The suspicion above (frame strobe before the raster registers
   roll over) was wrong: a probe PRG read raster line 0 at every one of 32 FRAME changes. Per scene on the C64U, steps per display

@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: GPL-2.0-or-later
+-- SPDX-License-Identifier: GPL-3.0-or-later
 -- VIC-X in the TRX64 C64 (cores/icepi/c64_top.v): the block of github.com/NebulaSleuth/VIC-X (hdl/, branch main, v1) behind ports a
 -- Verilog module can connect (no array port, integer generics). This file only renames; the glue (bus strobes, line and frame
 -- strobes, the window flag) is in c64_top.v.
