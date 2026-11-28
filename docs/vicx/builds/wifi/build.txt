@@ -1,0 +1,15 @@
+name=C64 with VIC-X
+id=c64vicx
+variant=wifi
+version=1.0.0-wifi
+bitstream_commit=0fe47476
+application_commit=d969980a
+vicx_commit=23d1dde
+sid=redip2
+cut=engine streams sampler overlay cartmodels eth dbgslim sockaud drvdbg
+slice_luts=29292
+block_ram_tiles=70.5
+worst_setup_slack_ns=0.012
+bundle=c64vicx-wifi.cor
+bundle_sha256=e9b7faff2b76c2e5b49cf23ea179e4a00bc48102483275605f8606c7fc0fd3d9
+bitstream_sha256=11597deed937606958154f9cd59d99996ae7ff9a7548f249e0af0ffdf80f0532
