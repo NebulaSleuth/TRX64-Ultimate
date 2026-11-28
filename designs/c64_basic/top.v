@@ -42,7 +42,11 @@ module top #(
     // capability bits 29:28 (itu.h CAPAB_FPGA_TYPE): 2 = XC7A50T (C64 Ultimate),
     // 3 = XC7A100T (Ultimate 64 Elite II). The app and the boot ROM take the
     // flash layout from it; build.tcl sets it from the part (T53).
-    parameter [1:0] FPGA_TYPE = 2'd2
+    parameter [1:0] FPGA_TYPE = 2'd2,
+    // capability bit 24 (itu.h CAPAB_ETH_RMII): 0 in a build without the Ethernet MAC (build.tcl, TRX_CUT eth). The application
+    // makes its Ethernet interface only with this bit set (rmii_interface.cc), so without it there is none: no driver task, no
+    // access to the MAC's registers but the "receiver off" write when the core is left.
+    parameter [0:0] ETH_RMII = 1'b1
 ) (
     input  wire       RMII_REFCLK,          // 50 MHz from the Ethernet PHY
     input  wire       HDMI_REFCLK_P, HDMI_REFCLK_N,
@@ -628,7 +632,7 @@ module top #(
                                         icap_data[8*icap_g+6], icap_data[8*icap_g+7]};
     end endgenerate
     ICAPE2 #(.ICAP_WIDTH("X32")) icap_i0 (.CLK(cpu_clk), .CSIB(~icap_we), .RDWRB(1'b0), .I(icap_i), .O());
-    ultimate_sys #(.g_capabilities({2'b00, FPGA_TYPE, 28'h5E40202})) ult (
+    ultimate_sys #(.g_capabilities({2'b00, FPGA_TYPE, 3'b010, ETH_RMII, 24'hE40202})) ult (
         .clock(cpu_clk), .reset(cpu_rst),
         .mem_request(m_request), .mem_tag(m_tag), .mem_read_writen(m_rwn),
         .mem_address(m_address), .mem_byte_en(m_byte_en), .mem_wdata(m_wdata),

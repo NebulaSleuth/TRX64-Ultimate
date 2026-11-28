@@ -1,7 +1,21 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- VIC-X build (TRX_CUT eth): the Ethernet MAC (Gideon's ethernet_interface, ultimate_sys.vhd i_eth) left out to make room, for a
--- build that keeps the WiFi instead. The same entity; its registers answer every access (reading 0) so the application's bus
--- never waits, no interrupt, no memory request, nothing transmitted. The application finds no link.
+-- build that keeps the WiFi instead. The same entity.
+--
+-- What the application expects of this block, and how a build without it has to look (read from Gideon's driver, which the core
+-- application links unchanged: software/io/network/rmii_interface.cc in TRX64U-MultiCore's host-app):
+--   - The driver makes its interface, its buffers and its task only when the capability bit CAPAB_ETH_RMII is set. build.tcl
+--     clears that bit with this stub (top.v ETH_RMII = 0), so the application has NO Ethernet interface: nothing polls the PHY,
+--     nothing waits for a link, the network list holds the WiFi alone. That, and not this file, is what makes the cut sound: with
+--     the bit left set the driver would find the PHY over MDIO (which stays), bring the link up with a cable in, and send its
+--     DHCP requests into a transmitter that takes them and sends nothing.
+--   - With the bit clear one access is left: the write "receiver off" (RMII_RX_ENABLE, offset 8) when the core is left
+--     (coreapp hw.cc). It is acknowledged here like every other access.
+--   - Should some software still talk to the registers, they answer as an idle MAC: every access is acknowledged in the next
+--     clock (the bus never waits), every read is 0 (RMII_TX_BUSY 0: not busy; RMII_ALLOC_VALID 0: no received frame), no
+--     interrupt is ever raised, no memory request is made, nothing is transmitted.
+-- The PHY itself is untouched: it keeps its reset defaults and its link LED works, the RMII transceiver in top.v stays (its
+-- receive side then drives nothing and is trimmed).
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -42,11 +56,12 @@ end entity;
 
 architecture stub of ethernet_interface is
 begin
+    -- one clock after the request, as Gideon's register blocks answer (io_bus_splitter adds none)
     process(sys_clock)
     begin
         if rising_edge(sys_clock) then
-            io_resp <= c_io_resp_init;
-            io_resp.ack <= io_req.read or io_req.write;
+            io_resp      <= c_io_resp_init;                 -- data 0, no ack
+            io_resp.ack  <= io_req.read or io_req.write;
         end if;
     end process;
     io_irq_tx    <= '0';

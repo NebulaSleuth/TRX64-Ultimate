@@ -255,6 +255,9 @@ set trx_on {}
 if {[info exists ::env(TRX_FEATURES)]} { set trx_on [split $::env(TRX_FEATURES) ", "] }
 if {"jtag" ni $trx_on} { lappend top_defs -verilog_define NO_JTAG_DBG; puts "=== JTAG debug: off (TRX_FEATURES without jtag)" } \
 else { puts "=== JTAG debug: on (TRX_FEATURES=jtag)" }
+# TRX_CUT eth: without the MAC the capability bit CAPAB_ETH_RMII is 0 (top.v ETH_RMII), so the application has no Ethernet interface
+if {"eth" in $cut} { lappend top_defs -generic ETH_RMII=1'b0; puts "=== Ethernet: out (TRX_CUT eth), CAPAB_ETH_RMII 0" }
+if {"eth" in $cut && "wifi" in $cut} { error "TRX_CUT: eth and wifi together leave the machine without a network; pick one" }
 synth_design -top top -part $part -generic FPGA_TYPE=$fpga_type {*}$top_defs
 read_checkpoint -cell c64 $core_dcp
 report_utilization -file $bdir/utilization_synth.rpt
