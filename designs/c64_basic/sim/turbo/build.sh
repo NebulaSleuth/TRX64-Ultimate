@@ -10,7 +10,9 @@
 # --6526: c64_core with 6526 CIAs (C64_FLAGS bit 0 clear) for the old-CIA tests
 # (Disk3.d64); the default is the 8521 the board uses (Disk3new.d64).
 # --vicx: with VIC-X (TRX_VICX; cores/vicx through ghdl synth), its VRAM 16 KB of block RAM inside the block, so
-# without the DMA engine and the XRAM windows: for run.py's vicx test (TB=tb_turbo_vicx).
+# without the DMA engine and the XRAM windows: for run.py's vicx and vicxmode tests (TB=tb_turbo_vicx). What needs the DMA
+# engine (the hold of a DMA_CMD write, the CPU stopped while a transfer is in the C64's RAM) is not in this bench: the
+# conformance tests on the board cover it (docs/vicx/trx64u-port.md).
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
@@ -38,7 +40,12 @@ ghdl synth --std=08 -fsynopsys --out=verilog $C/c64_c1541/iecdrv_via6522.vhd \
   -e iecdrv_via6522 > "$out/gen/iecdrv_via6522.v" 2> "$out/gen/iecdrv_via6522.log"
 if [ -n "$vicx" ]; then
   # generics as c64_top sets them below 128 KB; the Verilog instance passes parameters, so the module gets (unused) ones
-  ghdl synth --std=08 -gVRAM_BITS=14 -gEXT=0 -gFEAT=7 -gBLIT=0 --out=verilog $root/cores/vicx/vicx_layer.vhd     $root/cores/vicx/vicx_sprites.vhd $root/cores/vicx/vicx.vhd $root/cores/vicx/vicx_c64.vhd     -e vicx_c64 2> "$out/gen/vicx_c64.log"     | sed 's/^module vicx_c64$/module vicx_c64 #(parameter VRAM_BITS = 14, EXT = 0, FEAT = 7, BLIT = 0)/' > "$out/gen/vicx_c64.v"
+  # (ghdl into a file, then sed: in a pipe the script would go on after a ghdl that failed)
+  ghdl synth --std=08 -gVRAM_BITS=14 -gEXT=0 -gFEAT=7 -gBLIT=0 --out=verilog $root/cores/vicx/vicx_layer.vhd \
+    $root/cores/vicx/vicx_sprites.vhd $root/cores/vicx/vicx.vhd $root/cores/vicx/vicx_c64.vhd \
+    -e vicx_c64 > "$out/gen/vicx_c64.ghdl.v" 2> "$out/gen/vicx_c64.log"
+  sed 's/^module vicx_c64$/module vicx_c64 #(parameter VRAM_BITS = 14, EXT = 0, FEAT = 7, BLIT = 0)/' \
+    "$out/gen/vicx_c64.ghdl.v" > "$out/gen/vicx_c64.v"
 fi
 # T65 is not used (CPU_MODEL 1) and has a signal called "break": an empty shell
 cat > "$out/gen/T65.v" <<'EOF'

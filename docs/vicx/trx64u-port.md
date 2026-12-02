@@ -198,10 +198,21 @@ Other integration points [I]:
 - **Turbo:** (2026-12-01, superseding "leave it off") VIC-X's registers work with the turbo engine: an access to
   `$D040-$D06F` is one of the engine's bus cycles, strobed once (`c64_turbo.v` VICX, `c64_top.v` `vx_tdone`), a write to
   DMA_CMD is held three PHI2 cycles more so that a transfer into the C64's RAM stops the CPU before it reads the register
-  (`vx_tw`), and the CPU does not step while such a transfer runs. Not in turbo: the XRAM windows (the CPU's RAM accesses
-  are on port B without a bus cycle; a program turns turbo off through `$D031` around them), and a VIC-II write between two
-  unlock key bytes does not break the sequence (the engine posts VIC-II writes, VIC-X does not see them). Board, C64U,
-  conformance tests with `$D031` = `$0F` and `$8F`: 30 of 33 pass (t01 check 9, t27; t02 as at 1 MHz), 32 of 33 at 1 MHz.
+  (`vx_tw`), and the CPU does not go on to a read while such a transfer runs or its last write is on its way (`vx_hold`;
+  a write it is on completes, as with RDY). An access is not strobed again, or left out, when the engine goes in or out
+  of turbo with it pending (`vx_pre`, `vx_carry`), and does not end before its strobe (`vx_tneed`). The REU's and the
+  application's DMA cycles reach VIC-X's registers in turbo as at 1 MHz.
+  Not in turbo:
+  - The XRAM windows: the CPU's RAM accesses are on port B without a bus cycle, so an access to a window goes to the C64's
+    RAM under it. A program turns turbo off through `$D031` around them. With turbo forced from the menu (Turbo Control
+    "Manual") `$D031` does nothing and the program cannot: windows then do not work at all.
+  - A VIC-II write between two unlock key bytes does not break the sequence (the engine posts VIC-II writes, VIC-X does
+    not see them).
+  - A DMA list in VRAM (DMA_CMD bit 2): its first entry comes from the DDR2 behind the display's fetches and can take
+    longer than the three cycles, so the CPU may read "busy" for a transfer into the C64's RAM, or run a few
+    instructions before it is stopped.
+  Board, C64U, conformance tests with `$D031` = `$0F` and `$8F`: 30 of 33 pass (t01 check 9, t27; t02 as at 1 MHz), 32 of
+  33 at 1 MHz (the build before the review's fixes; see the pull request for the build after them).
 - **REU sharing:** XRAM is the REU's 16 MB at `0x01000000`, so VIC-X DMA and the REU use the same DDR2 range, as on the
   MiSTer. The REU path (`reu_*`, 16-bit, one access at a time) would sit next to a VIC-X 128-bit client.
 

@@ -61,6 +61,7 @@ module c64_turbo #(
   input  wire        cpu_rdy,        // vic_ba && !paused && !reu dma && !cart wait
   input  wire        reu_dma_active,
   input  wire        ext_halt,       // gclk side: VIC-X's DMA engine is in the C64's RAM, the CPU does not step (VICX)
+  input  wire        ext_keep,       // gclk side: the stage holds a write to VIC-X: the engine does not leave turbo (VICX)
   input  wire        cpu_reset,
   input  wire        inhibit,        // something stops the machine or needs it exact
   input  wire        game,
@@ -88,6 +89,7 @@ module c64_turbo #(
   output wire        st_ld,
   output wire        st_park,
   output wire        st_post,        // with st_ld: the access is a posted CIA access (c64_top drives the CIA from the stage until the fall)
+  output wire        st_vx,          // with st_ld: the access is to VIC-X's registers (VICX): c64_top strobes it before it may end
   // the SID's op FIFO (trx_sid.v): writes are pushed with a two clk2x clock pulse, reads take the read-back registers
   output wire        ps_v,
   output wire  [9:0] ps_a,
@@ -285,7 +287,11 @@ module c64_turbo #(
     // ---- the engine's mode, adopted at a PHI2 falling edge ---------------------------
     wire       want      = eng_want && !inhibit && !cpu_reset;
     wire       completing = (sl_st == 2'd2 && done_ok) || slow_done;   // a bus cycle ends with this edge
-    wire       leave_ok  = !(tmode && completing) && sempty_s && sidw_age == 3'd0;   // the SID's op FIFO is empty (its ops are not the bus's)
+    // A write to VIC-X in the stage is finished in turbo (ext_keep): handed over, the normal-speed cycle that completes
+    // it could be one the VIC-II has the bus in (the turbo CPU runs on into a badline, and a 6510 write does not wait
+    // for RDY), and the write would be lost. It ends when RDY is back; the CPU's pause is not taken on a write cycle.
+    wire       leave_ok  = !(tmode && completing) && sempty_s && sidw_age == 3'd0 &&   // the SID's op FIFO is empty (its ops are not the bus's)
+                           !(VICX != 0 && ext_keep);
     wire       tm_next   = want ? 1'b1 : (tmode && !leave_ok);
     always @(posedge clk2x) begin
         if (pn) begin
@@ -423,10 +429,13 @@ module c64_turbo #(
     wire col_wait   = (c_colr && !(crd_req && !cq_busy)) || (c_colw && cq_busy);
     // VIC-X's DMA engine in the C64's RAM holds the CPU (at normal speed through RDY). The write that starts a transfer is
     // a bus cycle that ends only when RDY is back; this is for a chain that reaches the C64's RAM later, while the CPU
-    // runs from RAM. A register: the CPU stops one clk2x edge after the engine says so.
+    // runs from RAM. A register: the CPU stops one clk2x edge after the engine says so. Reads only, as RDY and stall_ba:
+    // a CPU stopped on a RAM write would store its byte again on every free edge of port B (tb_we does not wait for go)
+    // and so over what the DMA engine writes there.
     reg  halt_q = 1'b0;
     always @(posedge clk2x) halt_q <= VICX != 0 && ext_halt;
-    wire go         = !(stall_ba || tb_took || reu_dma_active || halt_q || slow_wait || post_wait || fr_wait || col_wait || sid_hold || sid_wait || late_hold);
+    wire stall_halt = halt_q && !cpu_we;
+    wire go         = !(stall_ba || tb_took || reu_dma_active || stall_halt || slow_wait || post_wait || fr_wait || col_wait || sid_hold || sid_wait || late_hold);
     assign t_ce     = slot && go;
 
     // ---- a bus cycle for a slow access --------------------------------------------------
@@ -438,12 +447,13 @@ module c64_turbo #(
     // issue is seen (the stage is visible one edge later).
     wire c_cia = p_io && (cpu_addr[11:8] == 4'hC || cpu_addr[11:8] == 4'hD);
     wire c_io12 = p_io && cpu_addr[11:9] == 3'b111;
-    reg        sq = 1'b0, sqp = 1'b0, sqi = 1'b0;
+    reg        sq = 1'b0, sqp = 1'b0, sqi = 1'b0, sqx = 1'b0;
     reg  [4:0] winq = 5'd0;
     always @(posedge clk2x) begin
         age_ok <= !t_ce;
         sq     <= c_slow;
         sqp    <= c_cp;
+        sqx    <= a_vx;
         sqs    <= c_sid;
         sqi    <= c_cp && cpu_we && cpu_addr[8] && (cpu_addr[3:0] == 4'h0 || cpu_addr[3:0] == 4'h2);
         winq   <= c_cia ? WINC : c_sid ? WINS : c_io12 ? WINX : WIN;
@@ -490,6 +500,7 @@ module c64_turbo #(
     assign st_ld   = issue;
     assign iec_open = g_edge && sl_st == 2'd0 && issue && sqi;
     assign st_post = sqp;
+    assign st_vx   = sqx;
     assign st_park = sl_st == 2'd0;
 
     // ---- port B and the posted VIC write ---------------------------------------------

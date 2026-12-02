@@ -272,6 +272,25 @@ def test_vicx(t):
         check(st[1] == (prefer != 0x80), "prefer %02X: engine %s" % (prefer, "on" if st[1] else "off"))
         check(tabs[idx][:13] == want, "prefer %02X: ID, port addresses, VIC-II registers, mirrors: %s" % (prefer, [hex(x) for x in tabs[idx][:13]]))
         check(tabs[idx][13:] == [8 * i + 3 for i in range(16)], "prefer %02X: 16 bytes written through port 0 read back through port 1" % prefer)
+    for idx in (1, 5, 15, 12, 115):
+        check(tabs[idx] == tabs[0], "idx %d: every result equals the 1 MHz run's" % idx)
+
+def test_vicxmode(t):
+    """VIC-X's ports while the engine goes in and out of turbo: every access is strobed once across a hand-over"""
+    if "vicx" not in os.environ.get("TB", ""):
+        print("skipped: this bench has no VIC-X (TB=tb_turbo_vicx)"); return
+    for name, prefs in (("1 MHz / 63", (0x80, 0x8F)), ("1 MHz / 63, no badline stalls", (0x80, 0x0F)), ("2 / 16", (0x81, 0x89)), ("1 MHz only", (0x80, 0x80))):
+        tt = fresh()
+        tt.cmd("run 20000", "cfg 00 80", "run 2000", "poke c100 0", "load " + asm("vicxs"), "sys c000")
+        i = 0; done = False
+        while i < 40000 and not done:
+            tt.cmd("cfg 00 %02x" % prefs[i & 1], "run %d" % (5 + (i * 7) % 13)); i += 1
+            if i % 64 == 0: done = tt.peek(0xC100)[0] == 1
+        r = tt.peek(0xC300, 4); bad = tt.peek16(0xC310)
+        tt.close()
+        check(done, "%s: vicxs finished after %d speed changes" % (name, i))
+        check(r == [0x00, 0x0A, 0x00, 0x0A], "%s: both ports stepped 2048 times: %s" % (name, [hex(x) for x in r]))
+        check(bad == 0, "%s: 2048 bytes read back as written (%d wrong)" % (name, bad))
 
 def test_colr(t):
     """colour RAM from the CPU in turbo: fill, read back, scroll, read-modify-write, against a model in the program;
