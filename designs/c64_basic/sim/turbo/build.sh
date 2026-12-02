@@ -6,9 +6,11 @@
 # test does not wait for it; TURBO_HOLD=4194304 in the environment for the real one). Needs ghdl (the 6502n and 1541 VIA are VHDL: ghdl synth
 # turns them into Verilog) and verilator on PATH, e.g. from the OSS CAD Suite.
 # JOBS = verilator's -j (default 1).
-#   build.sh [--trace] [--6526]   -> build/tb_turbo[_trace][_6526], run directory build/run
+#   build.sh [--trace] [--6526] [--vicx]   -> build/tb_turbo[_trace][_6526][_vicx], run directory build/run
 # --6526: c64_core with 6526 CIAs (C64_FLAGS bit 0 clear) for the old-CIA tests
 # (Disk3.d64); the default is the 8521 the board uses (Disk3new.d64).
+# --vicx: with VIC-X (TRX_VICX; cores/vicx through ghdl synth), its VRAM 16 KB of block RAM inside the block, so
+# without the DMA engine and the XRAM windows: for run.py's vicx test (TB=tb_turbo_vicx).
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
@@ -16,10 +18,11 @@ C=$root/cores/icepi
 K=$C/vicii-kawari/hdl
 D=$root/designs/c64_basic
 out=$here/build
-trace= suffix= gflags=-GTURBO_HOLD=${TURBO_HOLD:-5000}
+trace= vicx= suffix= gflags=-GTURBO_HOLD=${TURBO_HOLD:-5000}
 for a in "$@"; do
   case $a in
     --trace) trace=1; suffix=${suffix}_trace ;;
+    --vicx) vicx=1; gflags="$gflags -GVICX_VRAM_BITS=14"; suffix=${suffix}_vicx ;;
     --6526) gflags="$gflags -GC64_FLAGS=16\'b0001000100111110"; suffix=${suffix}_6526 ;;
     *) echo "unknown option $a"; exit 1 ;;
   esac
@@ -33,6 +36,10 @@ ghdl synth --std=08 -fsynopsys --out=verilog $n/pkg_6502_defs.vhd $n/pkg_6502_op
   -e proc_core > "$out/gen/proc_core.v" 2> "$out/gen/proc_core.log"
 ghdl synth --std=08 -fsynopsys --out=verilog $C/c64_c1541/iecdrv_via6522.vhd \
   -e iecdrv_via6522 > "$out/gen/iecdrv_via6522.v" 2> "$out/gen/iecdrv_via6522.log"
+if [ -n "$vicx" ]; then
+  # generics as c64_top sets them below 128 KB; the Verilog instance passes parameters, so the module gets (unused) ones
+  ghdl synth --std=08 -gVRAM_BITS=14 -gEXT=0 -gFEAT=7 -gBLIT=0 --out=verilog $root/cores/vicx/vicx_layer.vhd     $root/cores/vicx/vicx_sprites.vhd $root/cores/vicx/vicx.vhd $root/cores/vicx/vicx_c64.vhd     -e vicx_c64 2> "$out/gen/vicx_c64.log"     | sed 's/^module vicx_c64$/module vicx_c64 #(parameter VRAM_BITS = 14, EXT = 0, FEAT = 7, BLIT = 0)/' > "$out/gen/vicx_c64.v"
+fi
 # T65 is not used (CPU_MODEL 1) and has a signal called "break": an empty shell
 cat > "$out/gen/T65.v" <<'EOF'
 module T65(input [1:0] Mode, input Res_n, Enable, Clk, Rdy, Abort_n, IRQ_n, NMI_n, SO_n,
@@ -58,6 +65,7 @@ EOF
            hires_addressgen cycles comp_sync bus_access border addressgen_spartan vicii; do
     echo $K/$f.v
   done
+  if [ -n "$vicx" ]; then echo $out/gen/vicx_c64.v $root/cores/vicx/vicx_mem.v; fi
   echo $D/c64_core.v $D/trx_dbg.v $D/c64_mem.v $D/cart_slot.v $D/slot_port.v $out/gen/proc_core.v $out/gen/iecdrv_via6522.v $out/gen/T65.v
 } > "$out/gen/files.f"
 
@@ -70,7 +78,7 @@ for f in $C/c64_c1541/mem/*.mem $D/mem/*.mem; do ln -sf "$f" "$out/run/mem/"; do
 # TRX_SIM_ROMS; on the board the app writes them)
 python3 "$root/tools/rom2mem.py" "$out/run/mem"
 
-verilator -DTRX_SIM_ROMS --cc --exe --build -j ${JOBS:-1} -O3 --x-assign fast --x-initial fast --savable \
+verilator -DTRX_SIM_ROMS ${vicx:+-DTRX_VICX} --cc --exe --build -j ${JOBS:-1} -O3 --x-assign fast --x-initial fast --savable \
   ${trace:+--trace --public-flat-rw -CFLAGS -DTRACE} \
   -Wno-fatal -Wno-lint -Wno-style -Wno-WIDTH -Wno-PROCASSWIRE \
   $gflags --top-module c64_core -I$C -I$K -I$C/c64_redip_sid/reDIP-SID/gateware \

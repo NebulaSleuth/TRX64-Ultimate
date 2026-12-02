@@ -195,7 +195,13 @@ Other integration points [I]:
 
 - **Timewarp/ring engine:** DMA writes into C64 RAM through port B bypass `trx_engine`'s write log (`wl_we` logs port A
   only, `c64_mem.v:55-60`). Either drop Timewarp in the VIC-X build or log port B as well.
-- **Turbo:** leave it off in a VIC-X build, as on the MiSTer.
+- **Turbo:** (2026-12-01, superseding "leave it off") VIC-X's registers work with the turbo engine: an access to
+  `$D040-$D06F` is one of the engine's bus cycles, strobed once (`c64_turbo.v` VICX, `c64_top.v` `vx_tdone`), a write to
+  DMA_CMD is held three PHI2 cycles more so that a transfer into the C64's RAM stops the CPU before it reads the register
+  (`vx_tw`), and the CPU does not step while such a transfer runs. Not in turbo: the XRAM windows (the CPU's RAM accesses
+  are on port B without a bus cycle; a program turns turbo off through `$D031` around them), and a VIC-II write between two
+  unlock key bytes does not break the sequence (the engine posts VIC-II writes, VIC-X does not see them). Board, C64U,
+  conformance tests with `$D031` = `$0F` and `$8F`: 30 of 33 pass (t01 check 9, t27; t02 as at 1 MHz), 32 of 33 at 1 MHz.
 - **REU sharing:** XRAM is the REU's 16 MB at `0x01000000`, so VIC-X DMA and the REU use the same DDR2 range, as on the
   MiSTer. The REU path (`reu_*`, 16-bit, one access at a time) would sit next to a VIC-X 128-bit client.
 

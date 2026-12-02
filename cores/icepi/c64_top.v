@@ -631,8 +631,14 @@ assign sb_cpu_bus = !reu_dma_active && !ext_dma_cyc;
 // VIC-X (cores/vicx): its registers sit in the VIC-II's range ($D040-$D06F once unlocked); the VIC-II keeps its own.
 // An access is strobed four clocks into PHI2 high (the address and a write's data stand since the falling edge before; a read's
 // data is out three clocks after the strobe, nine before the CPU takes it). A read of a CPU held by RDY is not an access (it would
-// step a data port twice); a write, the REU's cycle and the app's DMA cycle always are. With the turbo engine driving the CPU the
-// bus cycle is not the CPU's: no strobes then (turbo and VIC-X do not go together).
+// step a data port twice); a write, the REU's cycle and the app's DMA cycle always are.
+// With the turbo engine driving the CPU, an access to $D040-$D06F is one of the engine's bus cycles (c64_turbo.v VICX): the stage
+// holds it from before PHI2 rises until a falling edge with RDY, which can be several PHI2 cycles later (BA, or the DMA transfer
+// the write itself started). It is strobed once, in the first of those cycles that has RDY at the strobe (vx_tdone); a read's byte
+// stays on VIC-X's output until the engine takes it. A parked stage is a read of $0000, never VIC-X's.
+// A write to DMA_CMD ($D05A) is held for three PHI2 cycles more (vx_tw): the DMA engine loads its descriptor before it knows that
+// the transfer touches the C64's RAM and holds the CPU (vx_halt). At 1 MHz the CPU's next read of a register is at least four
+// cycles after the write, so it never sees "busy" for such a transfer; the turbo CPU would be back within one.
 wire        vx_cs, vx_bwe, vx_claim, vx_irq;
 wire        vx_win_hit;         // VIC-X's window decode (used by the XRAM windows below)
 wire [24:0] vx_win_addr;
@@ -640,7 +646,10 @@ wire  [9:0] vx_addr;
 wire  [7:0] vx_wdata, vx_dout;
 reg   [2:0] vx_ph = 3'd0;
 reg         vx_wr = 1'b0, vx_rd = 1'b0;
-wire        vx_acc = vx_cs && !t_mode && (cpu_rdy || vx_bwe || reu_dma_active || ext_dma_cyc);
+reg         vx_tdone = 1'b0;    // turbo: the access in the stage has had its strobe
+reg   [1:0] vx_tw = 2'd0;       // turbo: PHI2 falls a write to DMA_CMD is still held for
+wire        vx_dma = reu_dma_active || ext_dma_cyc;
+wire        vx_acc = vx_cs && (vx_dma || (t_mode ? cpu_rdy && !vx_tdone : cpu_rdy || vx_bwe));
 always @(posedge clk) begin
   vx_wr <= 1'b0;
   vx_rd <= 1'b0;
@@ -650,8 +659,15 @@ always @(posedge clk) begin
     vx_wr <= vx_acc && vx_bwe;
     vx_rd <= vx_acc && !vx_bwe;
     vx_ph <= 3'd0;
-  end
+    if (vx_acc && !vx_dma && t_mode) begin
+      vx_tdone <= 1'b1;
+      if (vx_bwe && vx_claim && vx_addr[7:0] == 8'h5A) vx_tw <= 2'd3;
+    end
+  end else if (vic_phi2_n && !vic_stall && vx_tw != 2'd0) vx_tw <= vx_tw - 2'd1;
+  if (!t_mode || st_ld || st_park) vx_tdone <= 1'b0;     // the stage's next access, or none
+  if (!t_mode) vx_tw <= 2'd0;
 end
+wire        turbo_rdy = cpu_rdy && vx_tw == 2'd0;       // the engine's view of RDY: what ends its bus cycle
 // line and frame strobes from the raster line; the 320 x 200 window as the pixel stream has it (first pixel at raster x 136, the
 // scaler's x_text calibration; lines 51-250), taken in the pixel's first clock
 reg   [8:0] vx_y_d = 9'd0;
@@ -716,7 +732,8 @@ assign vic_irq = vic_irq_ii | vx_irq;
 // VIC-X's XRAM windows (CAP_FEAT bit 4). VIC-X compares the CPU's address with its two windows (vicx.vhd win_dec) and says where in
 // XRAM the access goes; XRAM is the REU's memory, so the access is made on the REU's memory port (the DDR2), which the REU itself
 // only uses while its DMA holds the CPU. Only the CPU's own accesses: not the REU's C64 side, not the application's DMA cycle, not
-// the turbo engine's.
+// the turbo engine's: in turbo the CPU reads and writes RAM on c64_mem's port B without a bus cycle, and a window decode in front
+// of that is the engine's half-cycle path (c64_turbo.v tb_we). A program turns turbo off ($D031) around its window accesses.
 // A READ waits: the CPU is held by RDY (as BA holds it: it repeats the read cycle) until the byte is here, then takes it from the
 // bus. The VIC-II is never stalled, the raster keeps its time; a windowed read costs the CPU one cycle more, sometimes two.
 // A WRITE is posted at the end of its cycle (the DDR2 takes it well inside the next one).
@@ -1786,11 +1803,16 @@ assign sb_cart = {cart_present, cart_exrom, cart_game};
 
 wire       lk_tr_hit;                   // U13: the turbo registers' read view for the look
 wire [7:0] lk_tr_d;
-c64_turbo #(.HOLD(TURBO_HOLD)) turbo (
+`ifdef TRX_VICX
+localparam VX_TURBO = 1;
+`else
+localparam VX_TURBO = 0;
+`endif
+c64_turbo #(.HOLD(TURBO_HOLD), .VICX(VX_TURBO)) turbo (
   .clk(clk), .clk2x(clk2x), .rst(rst),
   .gate_ce(gate_ce), .run2(run2), .g_edge(g_edge),
   .phi2_l(vic_phi2_l), .phi2_n(vic_phi2_n && !vic_stall),
-  .vic_ba(vic_ba), .cpu_rdy(cpu_rdy), .reu_dma_active(reu_dma_active || ext_dma_cyc),
+  .vic_ba(vic_ba), .cpu_rdy(turbo_rdy), .reu_dma_active(reu_dma_active || ext_dma_cyc), .ext_halt(vx_halt),
   .cpu_reset(cpu_reset), .inhibit(turbo_inhibit || cpu_pause_req || cpu_paused),
   .game(vic_game), .exrom(vic_exrom), .pout3(cpu_pout3_q),
   .vic_d011(sb_vic[17*8 +: 8]), .vic_d012(sb_vic[18*8 +: 8]),

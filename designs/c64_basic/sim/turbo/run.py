@@ -255,6 +255,24 @@ def test_vicrd(t):
         print("idx %d: mismatches against 1 MHz at table entries %s" % (idx, [(i, hex(tabs[0][i]), hex(tabs[idx][i])) for i in bad]))
         check(not bad, "idx %d: VIC register reads equal the 1 MHz reads" % idx)
 
+def test_vicx(t):
+    """VIC-X's registers in turbo are bus cycles, strobed once: equal to 1 MHz (a bench with VIC-X: build.sh --vicx, TB=tb_turbo_vicx)"""
+    if "vicx" not in os.environ.get("TB", ""):
+        print("skipped: this bench has no VIC-X (TB=tb_turbo_vicx)"); return
+    want = [0xA1, 0x56, 0x58, 0x10, 0x01, 0x10, 0x01, 0x08, 0xA1, 0xC3, 0xC5, 0xA1, 0xC3]
+    tabs = {}
+    for idx, prefer in ((0, 0x80), (1, 0x81), (5, 0x85), (15, 0x8F), (12, 0x0C), (115, 0x0F)):
+        tt = fresh()
+        tt.cmd("run 20000", "cfg 00 %02x" % prefer, "run 2000", "poke c100 0", "load " + asm("vicx"), "sys c000")
+        r = tt.cmd("until c100 1 900000")[0]
+        st = tt.stat()
+        tabs[idx] = tt.peek(0xC300, 13) + tt.peek(0xC310, 16)
+        tt.close()
+        check("ok" in r, "prefer %02X: vicx finished (%s)" % (prefer, r))
+        check(st[1] == (prefer != 0x80), "prefer %02X: engine %s" % (prefer, "on" if st[1] else "off"))
+        check(tabs[idx][:13] == want, "prefer %02X: ID, port addresses, VIC-II registers, mirrors: %s" % (prefer, [hex(x) for x in tabs[idx][:13]]))
+        check(tabs[idx][13:] == [8 * i + 3 for i in range(16)], "prefer %02X: 16 bytes written through port 0 read back through port 1" % prefer)
+
 def test_colr(t):
     """colour RAM from the CPU in turbo: fill, read back, scroll, read-modify-write, against a model in the program;
     the upper nibble of a read must be what 1 MHz gives"""
