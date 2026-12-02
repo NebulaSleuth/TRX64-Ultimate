@@ -37,3 +37,6 @@ builds scaled entries in VRAM must write the two bytes (0 for the old behaviour)
   `t04_id_caps` of 940f3f3 accepts bit 6.
 - On the MiSTer build (Vivado, XC7A50T, out of context) the change costs about 80 LUTs and 18 flip-flops; VIC-X's note
   has the table.
+- This core, eth variant (2026-12-02, Vivado 2026.2, the release's cut list), built with the turbo fix of
+  `vicx-turbo` merged in: 29,490 LUTs, 71 block RAM tiles, worst setup slack +0.025 ns. The eth release 1.0.0 without
+  either change: 29,441 LUTs, 71 tiles, +0.011 ns (`docs/vicx/builds/eth`).
