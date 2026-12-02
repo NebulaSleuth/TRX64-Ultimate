@@ -206,6 +206,17 @@ Other integration points [I]:
   - The XRAM windows: the CPU's RAM accesses are on port B without a bus cycle, so an access to a window goes to the C64's
     RAM under it. A program turns turbo off through `$D031` around them. With turbo forced from the menu (Turbo Control
     "Manual") `$D031` does nothing and the program cannot: windows then do not work at all.
+    Noted 2026-12-02, not built (the user: "note it for now"). Two ways to make them work:
+    (a) a window access becomes one of the engine's bus cycles, as VIC-X's registers are. The decode has to stand before
+    `c_ram` and `tb_we` in `c64_turbo.v`, the engine's half-cycle path (the `$FF00` compare was taken out of it for
+    timing; this build has 0.020 ns). Cheapest known form: a table of which of the eight 8 KB slots are windowed, read
+    with `cpu_addr[15:13]`, one logic level. VIC-X does not give that table out (only `win_hit` for the bus address):
+    a new output of `vicx.vhd`, or c64_top rebuilds it from the writes to the window registers. Each window access
+    then costs one or two PHI2 cycles.
+    (b) the engine leaves turbo while a window is mapped (a term in `inhibit`). Nothing on the half-cycle path; the
+    program runs at 1 MHz for as long as a window stays mapped. Needs the same "a window is mapped" from VIC-X.
+    Either ends the silent access to the wrong memory. Try (a), fall back to (b) if timing does not close; the check on
+    the board is `t27_windows` with `$D031` set.
   - A VIC-II write between two unlock key bytes does not break the sequence (the engine posts VIC-II writes, VIC-X does
     not see them).
   - A DMA list in VRAM (DMA_CMD bit 2): its first entry comes from the DDR2 behind the display's fetches and can take
