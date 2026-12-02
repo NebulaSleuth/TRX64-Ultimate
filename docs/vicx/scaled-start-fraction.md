@@ -1,0 +1,39 @@
+# Start fractions for the scaled copy (CAP_BLIT bit 6)
+
+VIC-X's scaled copy (DMA operation 6) can start part of the way into its first source row and byte. This core takes
+the change as an unmodified copy of VIC-X `hdl/vicx.vhd` at 940f3f3 (branch `claude/scaled-start-fraction-46f42c`,
+not yet in VIC-X `main`; the spec change is VIC-X `hdl/scaled-start-fraction.md`).
+
+## What changes for software
+
+| Where | What |
+|-------|------|
+| descriptor +28 | Y start fraction, 0-255 (256ths of a source row) |
+| descriptor +29 | X start fraction, 0-255 (256ths of a source byte) |
+| CAP_BLIT bit 6 | the build has them (`VICX_BLIT_FRACTION` = `$40`); this core reads `$5F` |
+
+Destination row r reads source row (Y fraction + r * Y step) >> 8, byte x reads source byte
+(X fraction + x * X step) >> 8; r and x count before mirror and backwards. With both bytes 0 the copy is as before.
+Only operation 6 uses them. CAP_BLIT bit 5 stays 0: VIC-X's `v2` uses it for the pixel blitter.
+
+A list entry in VRAM is still 32 bytes; with bit 6 the engine reads bytes 0-29 of it (0-27 before). Software that
+builds scaled entries in VRAM must write the two bytes (0 for the old behaviour).
+
+## What changes in this repository
+
+- `cores/vicx/vicx.vhd`: VIC-X 940f3f3. `vicx_layer.vhd` and `vicx_sprites.vhd` are the same in 940f3f3 and 23d1dde.
+- The CAP_BLIT default is 95 ($5F) instead of 31 in `designs/c64_basic/build.tcl` (`vx_blit`, `TRX_VICX_BLIT`),
+  `designs/c64_basic/c64_core.v` and `cores/icepi/c64_top.v` (`VICX_BLIT`). `TRX_VICX_BLIT=31` builds the core
+  without the fractions.
+- `vicx.env` `VICX_COMMIT` and `PROVENANCE.md` name 940f3f3. When VIC-X merges the branch into `main`, change both
+  to that `main` commit (the three files will not change).
+
+## Checks
+
+- Simulation: VIC-X's GHDL testbenches (`hdl/run_sim.sh` of 940f3f3, with its must-fail runs) pass on this
+  repository's three files. `tb_vicx_dma` checks each fraction, both, with mirror, backwards, shrinking, in a VRAM
+  list and on a plain copy, and once on a build without bit 6.
+- Conformance: `t36_fraction` (VIC-X `tests/`) checks the fractions and passes as skipped on a build without bit 6;
+  `t04_id_caps` of 940f3f3 accepts bit 6.
+- On the MiSTer build (Vivado, XC7A50T, out of context) the change costs about 80 LUTs and 18 flip-flops; VIC-X's note
+  has the table.
