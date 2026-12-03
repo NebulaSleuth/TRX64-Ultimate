@@ -1,8 +1,8 @@
 # Start fractions for the scaled copy (CAP_BLIT bit 6)
 
 VIC-X's scaled copy (DMA operation 6) can start part of the way into its first source row and byte. This core takes
-the change as an unmodified copy of VIC-X `hdl/vicx.vhd` at 940f3f3 (branch `claude/scaled-start-fraction-46f42c`,
-not yet in VIC-X `main`; the spec change is VIC-X `hdl/scaled-start-fraction.md`).
+the change as an unmodified copy of VIC-X `hdl/vicx.vhd` of `main` at 0582de4 (the change is 940f3f3; the spec change
+is VIC-X `hdl/scaled-start-fraction.md`).
 
 ## What changes for software
 
@@ -21,12 +21,11 @@ builds scaled entries in VRAM must write the two bytes (0 for the old behaviour)
 
 ## What changes in this repository
 
-- `cores/vicx/vicx.vhd`: VIC-X 940f3f3. `vicx_layer.vhd` and `vicx_sprites.vhd` are the same in 940f3f3 and 23d1dde.
+- `cores/vicx/vicx.vhd`: VIC-X `main` 0582de4. `vicx_layer.vhd` and `vicx_sprites.vhd` did not change since 23d1dde.
 - The CAP_BLIT default is 95 ($5F) instead of 31 in `designs/c64_basic/build.tcl` (`vx_blit`, `TRX_VICX_BLIT`),
   `designs/c64_basic/c64_core.v` and `cores/icepi/c64_top.v` (`VICX_BLIT`). `TRX_VICX_BLIT=31` builds the core
   without the fractions.
-- `vicx.env` `VICX_COMMIT` and `PROVENANCE.md` name 940f3f3. When VIC-X merges the branch into `main`, change both
-  to that `main` commit (the three files will not change).
+- `vicx.env` `VICX_COMMIT` and `PROVENANCE.md` name VIC-X `main` 0582de4.
 
 ## Checks
 
