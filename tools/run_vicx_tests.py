@@ -9,7 +9,7 @@ DIR = "/SD/vicx-tests"
 TESTS = """t01_locked t02_stock_unlock t03_unlock t04_id_caps t05_ports t07_palette t08_remap t10_bitmap t11_split t12_front t13_stride
 t14_transparent t15_tiles8 t16_tiles4 t17_scroll t18_bitmap4 t19_order t20_scroll_double t21_sprites t22_sprite_order t23_sprite_limits
 t24_collisions t25_wide t26_wide_split t27_windows t28_dma t29_palette_split t30_layer_low_colours t31_expand t32_remap t33_direction
-t34_scaled t35_list""".split()
+t34_scaled t35_list t36_fraction""".split()
 
 def mem(addr, n):
     st, d = c64u.call("GET", "/v1/machine:readmem", {"address": str(addr), "length": str(n)})
