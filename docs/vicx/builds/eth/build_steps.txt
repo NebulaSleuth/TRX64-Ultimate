@@ -1,9 +1,12 @@
 === VIC-X build: cut {engine streams sampler overlay cartmodels wifi dbgslim sockaud drvdbg}
 === SID: reDIP
-=== ooc c64_core: synthesized into .cache/eth/ooc_c64_core_27dfe50313978623.dcp
+=== ooc c64_core: synthesized into .cache/eth/ooc_c64_core_e2919b48ca211820.dcp
 === ip gt_hdmi: built into .cache/eth/ip_gt_hdmi_55705e991647e985
 === JTAG debug: off (TRX_FEATURES without jtag)
 === T29: cpu_rdy paths to clk2x timed with two clk2x periods
-=== impl pass 1 (ExtraTimingOpt): WNS 0.011 ns
-=== bitstream: build_vx18_eth/c64_basic.bit
+=== impl pass 1 (ExtraTimingOpt): WNS -0.337 ns
+=== impl pass (AltSpreadLogic_high): WNS -0.103 ns
+=== impl pass (ExtraNetDelay_high): WNS 0.021 ns
+=== kept: build_vx_eth/routed_alt.dcp (WNS 0.021 ns)
+=== bitstream: build_vx_eth/c64_basic.bit
 === done
