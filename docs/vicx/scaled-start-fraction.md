@@ -21,11 +21,13 @@ builds scaled entries in VRAM must write the two bytes (0 for the old behaviour)
 
 ## What changes in this repository
 
-- `cores/vicx/vicx.vhd`: VIC-X `main` 0582de4. `vicx_layer.vhd` and `vicx_sprites.vhd` did not change since 23d1dde.
+- `cores/vicx/vicx.vhd`: VIC-X `main` 0582de4. `vicx_layer.vhd` did not change since 23d1dde; `vicx_sprites.vhd`
+  changed later for another fix (the collision list when the sprite window ends the frame, VIC-X `main` f563f40).
 - The CAP_BLIT default is 95 ($5F) instead of 31 in `designs/c64_basic/build.tcl` (`vx_blit`, `TRX_VICX_BLIT`),
   `designs/c64_basic/c64_core.v` and `cores/icepi/c64_top.v` (`VICX_BLIT`). `TRX_VICX_BLIT=31` builds the core
   without the fractions.
-- `vicx.env` `VICX_COMMIT` and `PROVENANCE.md` name VIC-X `main` 0582de4.
+- `vicx.env` `VICX_COMMIT` and `PROVENANCE.md` named VIC-X `main` 0582de4 for this change; since release 1.1.0 they name
+  f563f40 (this change, the turbo fix and the sprite fix together).
 
 ## Checks
 
