@@ -43,4 +43,5 @@ builds scaled entries in VRAM must write the two bytes (0 for the old behaviour)
 - On the C64U (2026-12-02, that bundle as `c64vicx.cor`): CAP_BLIT reads $5F; `t04_id_caps` (940f3f3), `t34_scaled`,
   `t35_list` and `t36_fraction` pass. Dume (VIC-X `claude/doom-engine-demo-94e60d`) finds bit 6 (`fracmask` $FF)
   and draws its benchmark path at 2,605.6 ms a frame at 1 MHz (2,596 ms before, without fractions).
-  Whether near walls stop zig-zagging has to be seen on the screen: the board cannot be screenshotted.
+  On the screen (the board cannot be screenshotted) the user saw Dume's near walls straight, without the zig-zag
+  between columns that the build without fractions draws.
