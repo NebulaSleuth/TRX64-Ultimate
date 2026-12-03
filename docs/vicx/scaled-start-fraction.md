@@ -26,7 +26,7 @@ builds scaled entries in VRAM must write the two bytes (0 for the old behaviour)
 - The CAP_BLIT default is 95 ($5F) instead of 31 in `designs/c64_basic/build.tcl` (`vx_blit`, `TRX_VICX_BLIT`),
   `designs/c64_basic/c64_core.v` and `cores/icepi/c64_top.v` (`VICX_BLIT`). `TRX_VICX_BLIT=31` builds the core
   without the fractions.
-- `vicx.env` `VICX_COMMIT` and `PROVENANCE.md` named VIC-X `main` 0582de4 for this change; since release 1.1.0 they name
+- `vicx.env` `VICX_COMMIT` and `PROVENANCE.md` named VIC-X `main` 0582de4 for this change; since release 0.1.2 they name
   f563f40 (this change, the turbo fix and the sprite fix together).
 
 ## Checks
