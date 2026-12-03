@@ -23,8 +23,9 @@ Both come from the common branch `c64vicx` and differ in `vicx.env` (and in the 
 from this repository alone: bitstream, application and bundle by one command, `tools/vicx_release.sh`.
 
 - Building and releasing, and keeping in step with upstream: `docs/vicx/RELEASE.md`.
-- Notes: `docs/vicx/trx64u-port.md` (the study before the port) and
-  `docs/vicx/trx64u-50t-trial.md` (the builds, what was cut, what was measured on the board).
+- Notes: `docs/vicx/trx64u-port.md` (the study before the port),
+  `docs/vicx/trx64u-50t-trial.md` (the builds, what was cut, what was measured on the board) and
+  `docs/vicx/scaled-start-fraction.md` (the scaled copy's start fractions, CAP_BLIT bit 6).
 - Origin and licence of the added files: `PROVENANCE.md` ("VIC-X") and `LICENSING.md`.
   VIC-X and this fork's own files are GPL-3.0-or-later, like TRX64 Ultimate's own code.
 - Tools that drive a board over its REST service (`tools/c64u.py`, `run_demo.py`,

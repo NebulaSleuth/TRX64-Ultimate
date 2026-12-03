@@ -54,8 +54,8 @@ if {[info exists ::env(TRX_VICX_VRAM)] && $::env(TRX_VICX_VRAM) ne ""} { set vx_
 # TRX_VICX_FEAT: CAP_FEAT, default 31 (layers, sprites, the DMA engine and blitter, the XRAM windows); 15 without the windows, 7 without
 # the DMA engine too
 set vx_feat 31
-# TRX_VICX_BLIT: CAP_BLIT, the blitter's optional operations (1 expand, 2 remap, 4 scaled copy, 8 mirror and backwards, 16 lists in VRAM); default all
-set vx_blit 31
+# TRX_VICX_BLIT: CAP_BLIT, the blitter's optional operations (1 expand, 2 remap, 4 scaled copy, 8 mirror and backwards, 16 lists in VRAM, 64 start fractions for the scaled copy); default all (95)
+set vx_blit 95
 # TRX_VICX_INFLIGHT: DDR2 reads VIC-X's memory adapter keeps in flight, 2 (default) or 1
 set vx_inflight 2
 if {[info exists ::env(TRX_VICX_INFLIGHT)] && $::env(TRX_VICX_INFLIGHT) ne ""} { set vx_inflight $::env(TRX_VICX_INFLIGHT) }

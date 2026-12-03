@@ -41,7 +41,11 @@ module c64_turbo #(
   parameter [4:0] WINS = 5'd25,      // SID
   parameter [4:0] WINX = 5'd14,      // IO1/IO2 ($DE00-$DFFF: the UCI, the REU, the cartridge)
   parameter [6:0] IEC_WIN = 7'd100,  // PHI2 cycles at the 1 MHz cadence after a change of a serial bus line the CIA 2 drives
-  parameter [22:0] HOLD = 23'h400000 // PHI2 cycles at 1 MHz after a reset: 2^22 (measured on Gideon's core)
+  parameter [22:0] HOLD = 23'h400000, // PHI2 cycles at 1 MHz after a reset: 2^22 (measured on Gideon's core)
+  // VIC-X is in the machine (c64_top.v TRX_VICX): $D040-$D06F are its registers once unlocked, and the VIC-II's mirrors
+  // while locked. Neither is in kawari's register vector the way the engine reads and posts it (by the low six address
+  // bits), so every access there is a bus cycle, locked or not; c64_top strobes VIC-X once for it (vx_tdone).
+  parameter        VICX = 0
 ) (
   input  wire        clk,            // gclk
   input  wire        clk2x,
@@ -56,6 +60,8 @@ module c64_turbo #(
   input  wire        vic_ba,
   input  wire        cpu_rdy,        // vic_ba && !paused && !reu dma && !cart wait
   input  wire        reu_dma_active,
+  input  wire        ext_halt,       // gclk side: VIC-X's DMA engine is in the C64's RAM, the CPU does not step (VICX)
+  input  wire        ext_keep,       // gclk side: the stage holds a write to VIC-X: the engine does not leave turbo (VICX)
   input  wire        cpu_reset,
   input  wire        inhibit,        // something stops the machine or needs it exact
   input  wire        game,
@@ -83,6 +89,7 @@ module c64_turbo #(
   output wire        st_ld,
   output wire        st_park,
   output wire        st_post,        // with st_ld: the access is a posted CIA access (c64_top drives the CIA from the stage until the fall)
+  output wire        st_vx,          // with st_ld: the access is to VIC-X's registers (VICX): c64_top strobes it before it may end
   // the SID's op FIFO (trx_sid.v): writes are pushed with a two clk2x clock pulse, reads take the read-back registers
   output wire        ps_v,
   output wire  [9:0] ps_a,
@@ -280,7 +287,11 @@ module c64_turbo #(
     // ---- the engine's mode, adopted at a PHI2 falling edge ---------------------------
     wire       want      = eng_want && !inhibit && !cpu_reset;
     wire       completing = (sl_st == 2'd2 && done_ok) || slow_done;   // a bus cycle ends with this edge
-    wire       leave_ok  = !(tmode && completing) && sempty_s && sidw_age == 3'd0;   // the SID's op FIFO is empty (its ops are not the bus's)
+    // A write to VIC-X in the stage is finished in turbo (ext_keep): handed over, the normal-speed cycle that completes
+    // it could be one the VIC-II has the bus in (the turbo CPU runs on into a badline, and a 6510 write does not wait
+    // for RDY), and the write would be lost. It ends when RDY is back; the CPU's pause is not taken on a write cycle.
+    wire       leave_ok  = !(tmode && completing) && sempty_s && sidw_age == 3'd0 &&   // the SID's op FIFO is empty (its ops are not the bus's)
+                           !(VICX != 0 && ext_keep);
     wire       tm_next   = want ? 1'b1 : (tmode && !leave_ok);
     always @(posedge clk2x) begin
         if (pn) begin
@@ -341,16 +352,18 @@ module c64_turbo #(
     wire c_treg  = a_pg0 && ((cpu_addr[5:0] == 6'h30) || (cpu_addr[5:0] == 6'h31) ||
                              (cpu_addr[5:0] == 6'h3C) ||
                              (cpu_addr[6] && (cpu_addr[5:0] == 6'h3A || cpu_addr[5:0] == 6'h3B)));
-    wire c_vras  = a_vic && !cpu_we && !c_treg &&
+    // VIC-X's registers, $D040-$D06F: none of the fast classes (the parameter's comment), so c_slow
+    wire a_vx    = VICX != 0 && a_pg0 && cpu_addr[7:6] == 2'b01 && cpu_addr[5:4] != 2'b11;
+    wire c_vras  = a_vic && !a_vx && !cpu_we && !c_treg &&
                    (cpu_addr[5:0] == 6'h11 || cpu_addr[5:0] == 6'h12);
-    wire c_vicw  = a_vic && cpu_we;
+    wire c_vicw  = a_vic && !a_vx && cpu_we;
     wire ff00w   = cpu_we && cpu_addr == 16'hFF00;                 // the REU's trigger needs the bus
     wire c_ram   = p_ram && !ff00w;
     wire c_rom   = p_basic || p_kernal || p_chr;
     // VIC registers other than $D011/$D012 (fast already) and the collision registers $D01E/$D01F, whose read clears
     // them: a read returns the register vector kawari makes its bus output of. Like every fast I/O read the byte is
     // taken one clk2x edge after the address (age_ok), so at 63 cycles per PHI2 it costs one CPU cycle more than RAM.
-    wire c_vicr  = a_vic && !cpu_we && !c_treg && !c_vras && cpu_addr[5:1] != 5'b01111;
+    wire c_vicr  = a_vic && !a_vx && !cpu_we && !c_treg && !c_vras && cpu_addr[5:1] != 5'b01111;
     // Colour RAM ($D800-$DBFF): a write is posted into the request register (one at a time), a read posts a request
     // once the address has been stable for an edge and takes the nibble when the block RAM has answered; the byte's
     // upper nibble reads 0. Gideon: 0.065 PHI2 per write, 0.082 per read at 63 cycles per PHI2.
@@ -414,7 +427,15 @@ module c64_turbo #(
     wire sid_hold   = c_sid && !age_ok;
     wire sid_wait   = c_sidf && (!want || (cpu_we ? sfull_s : !(sq_ok_s && sidw_age == 3'd0)));
     wire col_wait   = (c_colr && !(crd_req && !cq_busy)) || (c_colw && cq_busy);
-    wire go         = !(stall_ba || tb_took || reu_dma_active || slow_wait || post_wait || fr_wait || col_wait || sid_hold || sid_wait || late_hold);
+    // VIC-X's DMA engine in the C64's RAM holds the CPU (at normal speed through RDY). The write that starts a transfer is
+    // a bus cycle that ends only when RDY is back; this is for a chain that reaches the C64's RAM later, while the CPU
+    // runs from RAM. A register: the CPU stops one clk2x edge after the engine says so. Reads only, as RDY and stall_ba:
+    // a CPU stopped on a RAM write would store its byte again on every free edge of port B (tb_we does not wait for go)
+    // and so over what the DMA engine writes there.
+    reg  halt_q = 1'b0;
+    always @(posedge clk2x) halt_q <= VICX != 0 && ext_halt;
+    wire stall_halt = halt_q && !cpu_we;
+    wire go         = !(stall_ba || tb_took || reu_dma_active || stall_halt || slow_wait || post_wait || fr_wait || col_wait || sid_hold || sid_wait || late_hold);
     assign t_ce     = slot && go;
 
     // ---- a bus cycle for a slow access --------------------------------------------------
@@ -426,12 +447,13 @@ module c64_turbo #(
     // issue is seen (the stage is visible one edge later).
     wire c_cia = p_io && (cpu_addr[11:8] == 4'hC || cpu_addr[11:8] == 4'hD);
     wire c_io12 = p_io && cpu_addr[11:9] == 3'b111;
-    reg        sq = 1'b0, sqp = 1'b0, sqi = 1'b0;
+    reg        sq = 1'b0, sqp = 1'b0, sqi = 1'b0, sqx = 1'b0;
     reg  [4:0] winq = 5'd0;
     always @(posedge clk2x) begin
         age_ok <= !t_ce;
         sq     <= c_slow;
         sqp    <= c_cp;
+        sqx    <= a_vx;
         sqs    <= c_sid;
         sqi    <= c_cp && cpu_we && cpu_addr[8] && (cpu_addr[3:0] == 4'h0 || cpu_addr[3:0] == 4'h2);
         winq   <= c_cia ? WINC : c_sid ? WINS : c_io12 ? WINX : WIN;
@@ -478,6 +500,7 @@ module c64_turbo #(
     assign st_ld   = issue;
     assign iec_open = g_edge && sl_st == 2'd0 && issue && sqi;
     assign st_post = sqp;
+    assign st_vx   = sqx;
     assign st_park = sl_st == 2'd0;
 
     // ---- port B and the posted VIC write ---------------------------------------------

@@ -70,7 +70,7 @@ older application with the descriptor compiled in; there the name could not be c
 ## Keeping in step with upstream
 
 - Merge `upstream/main` into `c64vicx`, then `c64vicx` into `eth` and `wifi`.
-- The fork's changes to upstream files are few: `cores/icepi/c64_top.v`, `c64_bus_arbiter.v`, three Kawari files,
+- The fork's changes to upstream files are few: `cores/icepi/c64_top.v`, `c64_turbo.v`, `c64_bus_arbiter.v`, three Kawari files,
   `designs/c64_basic/top.v`, `c64_core.v`, `vic_scaler.v`, `build.tcl` (the cut list), and for the identity
   `software/trx64u/pack_cor.sh` (about ten lines: the three names from the environment, the descriptor's copy).
   `desc.toml` is not edited.
