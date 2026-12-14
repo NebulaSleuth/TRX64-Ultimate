@@ -53,6 +53,7 @@ entity vicx_c64 is
         vx_rdata    : in  std_logic_vector(63 downto 0);
         vx_rvalid   : in  std_logic;
         vx_miss     : out std_logic;
+        port_rdy    : out std_logic_vector(1 downto 0);     -- a read of P0_DATA (bit 0) / P1_DATA (bit 1) finds its byte
         bus_addr    : in  std_logic_vector(15 downto 0);
         win_hit     : out std_logic;
         win_addr    : out std_logic_vector(24 downto 0)
@@ -79,6 +80,6 @@ begin
                   raster_y => raster_y, vic_bg => vic_bg, vic_win => vic_win, vic_border => vic_border,
                   rgb_out => rgb_out, lay_late => lay_late,
                   vx_req => vx_req, vx_we => vx_we, vx_addr => vx_addr, vx_din => vx_din, vx_be => vx_be,
-                  vx_ack => vx_ack, vx_rdata => vx_rdata, vx_rvalid => vx_rvalid, vx_miss => vx_miss, cpu_halt => cpu_halt,
+                  vx_ack => vx_ack, vx_rdata => vx_rdata, vx_rvalid => vx_rvalid, vx_miss => vx_miss, port_rdy => port_rdy, cpu_halt => cpu_halt,
                   bus_addr => bus_addr, win_hit => win_hit, win_addr => win_addr);
 end architecture;
