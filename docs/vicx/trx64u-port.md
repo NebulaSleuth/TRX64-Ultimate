@@ -202,6 +202,19 @@ Other integration points [I]:
   a write it is on completes, as with RDY). An access is not strobed again, or left out, when the engine goes in or out
   of turbo with it pending (`vx_pre`, `vx_carry`), and does not end before its strobe (`vx_tneed`). The REU's and the
   application's DMA cycles reach VIC-X's registers in turbo as at 1 MHz.
+  A read of a data port (`$D04F`, `$D053`) waits for its byte (2026-12-13): the port keeps the 8-byte block of VRAM at its
+  address fetched ahead from the DDR2, and the turbo CPU's next read can come a PHI2 cycle after the one that stepped into
+  another block, before that block is there; VIC-X then answered `$FF` (`vx_miss`, which nothing used). VIC-X's
+  `tests/hw/list_stress.s` on the board: about one read in 1,500 after a step of 32 at `$D031` = `$8F`, none at 1 MHz. Now
+  such a read is not strobed and the CPU is held by RDY (the engine's bus cycle goes on) until VIC-X's `port_rdy` says the
+  byte is there (`c64_top.v` `vx_pw_hold`, `vx_pwait`); it costs that read a cycle or two. Not held: the REU's and the
+  application's DMA cycles, so a REU transfer from a data port can still read `$FF` at a block's first byte.
+  Since the same day CAP_BLIT is `$DF` (223): the DMA fault bit (IRQ_STAT and IRQ_EN bit 3) and protected lists (DMA_CMD bit
+  3), VIC-X's `hdl/dma-fault-protected-lists.md`; and `vicx.vhd` keeps four entries of its VRAM write queue for the CPU (a fill
+  of VRAM kept the queue full and about half of the CPU's port writes made during it were lost, VIC-X `tests/hw/port_fill.s`).
+  Board, C64U, with these and the REU guard (`reu_wheld`): `port_fill`, `list_stress`, `reu_turbo` and `t37_dma_fault` pass;
+  the conformance tests as before (1 MHz: all but t01 with the turbo registers on, and t02; `$D031` = `$8F`: all but t01, t02,
+  t27 and the turbo set's old t04).
   Not in turbo:
   - The XRAM windows: the CPU's RAM accesses are on port B without a bus cycle, so an access to a window goes to the C64's
     RAM under it. A program turns turbo off through `$D031` around them. With turbo forced from the menu (Turbo Control

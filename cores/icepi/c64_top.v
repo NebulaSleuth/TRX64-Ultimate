@@ -26,7 +26,7 @@ module c64_top #(
   parameter [22:0] TURBO_HOLD = 23'h400000,   // T29: PHI2 cycles at normal speed after a reset (sims shorten it)
   parameter VICX_VRAM_BITS = 17,        // VIC-X: log2 of the VRAM bytes; below 17 block RAM inside the block, at 17 the DDR2 (vxm_*)
   parameter VICX_FEAT = 31,             // VIC-X: CAP_FEAT (1 tiles, 2 bitmaps, 4 sprites, 8 DMA engine, 16 XRAM windows)
-  parameter VICX_BLIT = 95,
+  parameter VICX_BLIT = 223,
   parameter VICX_INFLIGHT = 2,          // VIC-X: DDR2 reads in flight at most (vicx_mem.v)             // VIC-X: CAP_BLIT, the blitter's optional operations
   parameter SYS_CLK_FREQUENCY = 31_527_777,
   parameter TMDS_CLK_FREQUENCY = 27_588_750
@@ -628,7 +628,11 @@ wire vx_halt;        // VIC-X: a DMA transfer touches C64 RAM (the CPU stops at 
 reg  [1:0] vxc_done_s = 2'b00;
 always @(posedge clk) vxc_done_s <= {vxc_done_s[0], vxc_done_tgl};
 wire vx_hold = vx_halt || vxc_req_tgl != vxc_done_s[1];
-assign cpu_rdy = vic_ba && !cpu_paused && !reu_dma_active && !(ext_cart_en && ext_cart_wait) && !vx_hold && !vx_win_wait;
+reg  vx_pwait = 1'b0;   // VIC-X: a read of a data port waits for its byte (below, "A read of a data port")
+// RDY but for vx_pwait: what the strobe of VIC-X's registers goes by (vx_pwait holds the CPU on a read that was not strobed, and
+// the strobe that ends the wait comes while it is still set)
+wire cpu_rdy_b = vic_ba && !cpu_paused && !reu_dma_active && !(ext_cart_en && ext_cart_wait) && !vx_hold && !vx_win_wait;
+assign cpu_rdy = cpu_rdy_b && !vx_pwait;
 assign sb_cpu_rdy = cpu_rdy;
 assign sb_cpu_bus = !reu_dma_active && !ext_dma_cyc;
 
@@ -669,7 +673,22 @@ reg         vx_carry = 1'b0;    // turbo was left with a strobed access held: th
 reg         vx_tq = 1'b0;       // t_mode a clock ago
 wire        vx_dma = reu_dma_active || ext_dma_cyc;
 wire        vx_xr  = vx_addr[9:6] == 4'b0001 && vx_addr[5:4] != 2'b11;     // $D040-$D06F
-wire        vx_cpu = t_mode ? cpu_rdy && !vx_tdone : (cpu_rdy || vx_bwe) && !vx_carry;
+// A read of a data port ($D04F, $D053) whose byte VIC-X does not hold yet gets $FF (vicx.vhd vx_miss): the port's address has
+// moved into another 8-byte block of VRAM and that block is still on its way from the DDR2, behind the display's fetches and the
+// queued writes. At 1 MHz it is always there, the CPU's next access being cycles away; the turbo CPU reads again in the next PHI2
+// cycle (VIC-X tests/hw/list_stress.s on the board: about one read in 1,500 after a step of 32 got $FF at $D031 = $8F).
+// So such a read waits, as a windowed read does: at its strobe point it is not strobed (vx_pw_hold) and from there the CPU is
+// held by RDY (vx_pwait) and repeats the read, or in turbo the engine's bus cycle goes on (vx_tneed stays), until the strobe
+// point of a cycle that finds the byte (VIC-X's port_rdy). The decode is a register a clock behind the address, which stands
+// long before the strobe point. An access that has had its strobe is not held: the port has moved on and its bit is about the
+// next byte. Not the REU's or the application's DMA cycle: RDY does not hold those. A read that has waited 255 cycles is made
+// as it is (a memory that never answers must not stop the CPU for good); the count starts again at the first strobe point that
+// is not such a read's.
+wire  [1:0] vx_port_rdy;
+reg         vx_pw_m = 1'b0;     // the access is a read of a data port whose byte is not there
+reg   [7:0] vx_pw_n = 8'd0;     // cycles this read has waited
+wire        vx_pw_hold = vx_pw_m && !vx_dma && !(t_mode ? vx_tdone : vx_carry) && vx_pw_n != 8'hFF;
+wire        vx_cpu = (t_mode ? cpu_rdy_b && !vx_tdone : (cpu_rdy_b || vx_bwe) && !vx_carry) && !vx_pw_hold;
 wire        vx_acc = vx_cs && (vx_dma || vx_cpu);
 wire        vx_pre_now = vx_tq ? vx_pre : vx_last_q;    // the stage may load in the first clock of turbo
 always @(posedge clk) begin
@@ -678,13 +697,17 @@ always @(posedge clk) begin
   vx_tq <= t_mode;
   if (vic_phi2_p && !vic_stall) vx_ph <= 3'd1;
   else if (vx_ph != 3'd0) vx_ph <= vx_ph + 3'd1;
+  vx_pw_m <= vx_cs && vx_claim && !vx_bwe && (vx_addr[7:0] == 8'h4F || vx_addr[7:0] == 8'h53) && !vx_port_rdy[vx_addr[4]];
   if (vx_ph == 3'd3) begin
     vx_wr <= vx_acc && vx_bwe;
     vx_rd <= vx_acc && !vx_bwe;
     vx_ph <= 3'd0;
+    vx_pwait <= vx_pw_hold;
+    if (!vx_pw_m) vx_pw_n <= 8'd0;
+    else if (vx_pw_hold) vx_pw_n <= vx_pw_n + 8'd1;
     if (!vx_dma) begin
       if (t_mode) begin
-        if (cpu_rdy) vx_tneed <= 1'b0;
+        if (cpu_rdy_b && !vx_pw_hold) vx_tneed <= 1'b0;
         if (vx_acc) begin
           vx_tdone <= 1'b1;
           if (vx_bwe && vx_claim && vx_addr[7:0] == 8'h5A) vx_tw <= 2'd3;
@@ -708,7 +731,7 @@ always @(posedge clk) begin
       vx_tdone <= 1'b0; vx_tneed <= 1'b0; vx_twr <= 1'b0;
     end
   end
-  if (cpu_reset) begin vx_last <= 1'b0; vx_last_q <= 1'b0; vx_pre <= 1'b0; vx_carry <= 1'b0; end
+  if (cpu_reset) begin vx_last <= 1'b0; vx_last_q <= 1'b0; vx_pre <= 1'b0; vx_carry <= 1'b0; vx_pwait <= 1'b0; vx_pw_n <= 8'd0; end
 end
 wire        turbo_rdy = cpu_rdy && vx_tw == 2'd0 && !vx_tneed;      // the engine's view of RDY: what ends its bus cycle
 // line and frame strobes from the raster line; the 320 x 200 window as the pixel stream has it (first pixel at raster x 136, the
@@ -762,11 +785,12 @@ vicx_c64 #(.VRAM_BITS(VICX_VRAM_BITS), .EXT(VICX_VRAM_BITS >= 17 ? 1 : 0), .FEAT
   .vic_bg(vic_pix_bg), .vic_win(vx_win), .vic_border(vic_pix_border),
   .rgb_out(vx_pix_rgb), .lay_late(),
   .vx_req(vxp_req), .vx_we(vxp_we), .vx_addr(vxp_addr), .vx_din(vxp_din), .vx_be(vxp_be),
-  .vx_ack(vxp_ack), .vx_rdata(vxp_rdata), .vx_rvalid(vxp_rvalid), .vx_miss(),
+  .vx_ack(vxp_ack), .vx_rdata(vxp_rdata), .vx_rvalid(vxp_rvalid), .vx_miss(), .port_rdy(vx_port_rdy),
   .bus_addr(cpu_addr), .win_hit(vx_win_hit), .win_addr(vx_win_addr)
 );
 `else
 assign {vx_claim, vx_dout, vx_irq, vx_halt, vx_win_hit, vx_win_addr} = 0;
+assign vx_port_rdy = 2'b11;
 assign vx_pix_rgb = 24'h000000;
 `endif
 assign vic_irq = vic_irq_ii | vx_irq;
@@ -1444,6 +1468,21 @@ reg         reu_mem_ready;
 reg         reu_mem_rvalid;
 
 wire [7:0] pk_reu_dout;                 // U13: the REU's register at lk_addr for the look
+// A transfer must not be started twice by one write. The REU takes a register write on every clock of PHI2 high that shows it,
+// and when a transfer ends it clears the execute bit as PHI2 rises. At normal speed the CPU's write cycle is long over by then.
+// The turbo engine's bus cycle ends only at a PHI2 fall with RDY: a write to $DF01 in the cycle in which BA goes low (a badline)
+// starts the transfer at that fall and stays in the stage through the badline and the transfer, so the REU saw it again in the
+// PHI2 high after the end, set execute again and moved one byte more (its registers stand at "one byte, at the next addresses"
+// after a transfer without autoload): the byte after a fetch's buffer got the REU's next byte. VIC-X tests/hw/reu_turbo.s on the
+// C64U at $D031 = $8F: 77 and 96 of 60,000 fetches with the screen on, none with it off, none with autoload, none at 1 MHz.
+// So an access that is in the stage when a transfer starts is not shown to the REU again (reu_wheld): from the start until the
+// stage has let go of it (st_park) or loaded another (st_ld). The stage is parked when a transfer starts in the usual way.
+reg        reu_dma_q = 1'b0, reu_wheld = 1'b0;
+always @(posedge clk) begin
+  reu_dma_q <= reu_dma_active;
+  if (reu_dma_active && !reu_dma_q && t_mode && !st_park) reu_wheld <= 1'b1;
+  if (st_ld || st_park || !t_mode || cpu_reset) reu_wheld <= 1'b0;
+end
 c64_reu c64_reu_0 (
   .clk              (clk),
   .rst              (cpu_reset),
@@ -1456,7 +1495,7 @@ c64_reu c64_reu_0 (
   .reu_din          (reu_din),
   .reu_dout         (reu_dout),
   .reu_we           (reu_we),
-  .reu_cen          (reu_cen),
+  .reu_cen          (reu_cen || reu_wheld),
   .pk_addr          (lk_addr[3:0]),     // U13: the look (T12 §11 Q2: without clearing the status)
   .pk_dout          (pk_reu_dout),
   .reu_dma_addr     (reu_dma_addr),
