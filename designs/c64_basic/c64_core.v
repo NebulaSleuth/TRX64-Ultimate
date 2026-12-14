@@ -28,7 +28,7 @@ module c64_core #(
     parameter [15:0] C64_FLAGS = 16'b0000_0001_0011_1111,
     parameter        VICX_VRAM_BITS = 17,
     parameter        VICX_FEAT = 31,            // VIC-X: CAP_FEAT and CAP_BLIT (c64_top.v)
-    parameter        VICX_BLIT = 95,
+    parameter        VICX_BLIT = 223,
     parameter        VICX_INFLIGHT = 2,       // VIC-X: log2 of its VRAM bytes (block RAM)
     parameter        SLOT_EN = 1,               // the real expansion port (slot_port.v); 0: idle
     parameter [22:0] TURBO_HOLD = 23'h400000    // T29: 2^22 PHI2 cycles at normal speed after a reset
