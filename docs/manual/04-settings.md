@@ -33,7 +33,7 @@ when it is gone.
 | HDMI Picture Scale | Integer, Fit, Fill | Fit | How the C64 picture fills the screen. Fit: as large as it fits, in the shape of the 1080p picture. Integer: whole steps, the same on both axes (in SD the same as Fit). Fill: stretched to the whole screen |
 | HDMI Scan lines | Disabled, Enabled | Enabled | Darkens every other line |
 | Palette Definition | a `.vpl` file, empty = built-in | empty | The C64 colours |
-| Analog Video Mode | CVBS + SVideo, RGB | CVBS + SVideo | **No effect**: no analog video out |
+| Analog Video Mode | CVBS + SVideo, RGB | RGB | The A/V port (9-pin DIN). RGB: R, G, B with composite sync and the SCART RGB switch. CVBS + SVideo: luma, chroma and composite |
 | Digital Video Mode | Auto, HDMI, DVI | Auto | **No effect**: always HDMI |
 
 A settings file from a version before `main-31e69921` that holds SD keeps 576p (480p at 60 Hz) until you choose
@@ -232,6 +232,14 @@ the list). Each item exists for engine 1 and engine 2.
 | Menu Mouse Navigation | Disabled, Enabled | Enabled | The mouse moves the menu selection |
 | Mouse Wheel Sensitivity, Mouse Wheel Direction | 1 ... 16, Normal/Reversed | 8, Normal | |
 | USB Mouse, USB Keyboard (+ HID Mode) | (read only) | | Detected devices |
+
+### USB controller (trx64u: F5, tab Input)
+
+| Item | Values | Default | Effect |
+|---|---|---|---|
+| USB controller mode | Joystick, Protopad | Joystick | **Joystick**: the pad's D-pad and B are the joystick (up, down, left, right, fire). **Protopad**: the pad behaves as a Protovision Protopad. A game that knows it reads all 12 buttons (A, B, X, Y, L, R, Select, Start and the D-pad); for any other game it is a joystick with fire on B, plus A and Y as the second and third fire button on the paddle lines (POTX, POTY), as games for multi-button sticks read them. While a USB mouse is plugged, A and Y on the paddle lines of port 1 are off |
+| USB controller port | Port 1, Port 2 | Port 2 | The port the USB controller plays in; the Protopad follows it |
+| Map buttons, port 2 | | | Asks for the 12 buttons one by one (in both modes), kept per controller |
 
 ## Network
 
