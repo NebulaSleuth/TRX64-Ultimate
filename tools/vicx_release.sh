@@ -64,8 +64,15 @@ fi
 WNS= LUT= BRAM=
 BD="$(cd "$(dirname "$BIT")" && pwd)"
 LOG="$BD.out"
+SRCLOG=
 if [ -f "$LOG" ]; then
-    got="$(sed -n 's/^=== VIC-X build: cut {\(.*\)}.*/\1/p' "$LOG" | tr -d '\r' | head -1)"
+    # a run of more_passes.tcl went on from another build's checkpoint: that build's log has the cut list and the first steps
+    src="$(sed -n 's|^=== more passes from \(.*\)/opt\.dcp.*|\1|p' "$LOG" | tr -d '\r' | head -1)"
+    if [ -n "$src" ]; then
+        SRCLOG="$src.out"
+        [ -f "$SRCLOG" ] || { echo "$LOG went on from $src, whose log $SRCLOG is not there" >&2; exit 1; }
+    fi
+    got="$(sed -n 's/^=== VIC-X build: cut {\(.*\)}.*/\1/p' "${SRCLOG:-$LOG}" | tr -d '\r' | head -1)"
     [ "$got" = "$CUT" ] || { echo "$LOG was built with the cut list \"$got\", vicx.env says \"$CUT\"" >&2; exit 1; }
     WNS="$(sed -n 's/^=== kept: .*(WNS \(.*\) ns).*/\1/p' "$LOG" | tr -d '\r' | tail -1)"
     [ -n "$WNS" ] || WNS="$(sed -n 's/^=== impl pass 1 .*: WNS \(.*\) ns.*/\1/p' "$LOG" | tr -d '\r' | tail -1)"
@@ -107,7 +114,9 @@ if [ "$REPORTS" = yes ]; then
     cp "$BD/utilization.rpt" "$R/utilization.rpt"
     # the timing summary's head: the design's worst slacks and the table per clock (the paths are in the build folder)
     sed -n '/^| Design Timing Summary/,/^| Timing Details/p' "$BD/timing.rpt" | sed '$d' > "$R/timing_summary.rpt"
-    grep -E '^=== ' "$LOG" | tr -d '\r' | sed "s|[A-Za-z]:/[^ ]*/\.cache/|.cache/|g" > "$R/build_steps.txt"
+    # (of a more_passes.tcl run: the first build's steps up to its checkpoint, then the run's own)
+    { [ -z "$SRCLOG" ] || grep -E '^=== ' "$SRCLOG"; grep -E '^=== ' "$LOG"; } | tr -d '\r' \
+        | sed -e "s|[A-Za-z]:/[^ ]*/\.cache/|.cache/|g" -e "s|[A-Za-z]:/[^ ]*/designs/c64_basic/||g" > "$R/build_steps.txt"
     {
         echo "name=$NAME"; echo "id=$ID"; echo "variant=$VARIANT"; echo "version=$VERSION-$VARIANT"
         echo "bitstream_commit=$BITC"; echo "application_commit=$HEAD8$DIRTY"; echo "vicx_commit=$VXC"

@@ -44,26 +44,63 @@ lap() { local d=$((SECONDS - _lap_t)); _lap_t=$SECONDS; printf '%dm%02ds' $((d /
 # the Gitea workflows do not set it.
 branch_slug() { printf '%s' "${CI_BRANCH:-${GITHUB_REF_NAME:-$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)}}" | tr '/' '_'; }
 
-# tree_key <pathspec...>: 16 hex digits over the content of the tracked files
-# under the pathspecs and the free text in $KEY_EXTRA. Only the content counts,
-# not commits: a push that leaves these files alone gets the same key.
-tree_key() {
-  {
-    git -C "$ROOT" ls-files -s -- "$@"
-    printf '%s\n' "${KEY_EXTRA:-}"
-  } | sha256sum | cut -c1-16
+# U38 (MultiCore's form, hand-over contract §2): the SemVer version every trx64u.cor carries in its manifest. VERSION (the root of the tree ROOT)
+# holds the x.y.z being worked towards. A v<x.y.z> tag gives x.y.z and must name VERSION's; any other build gives <x.y.z>-dev+<sha8>, the
+# commit's first 8 hex digits. At most 23 bytes: the core app keeps the version in char core_version[24] (SDK menusim/coreapp/src/ctx.h) and
+# ue2emu's --handover refuses more (U33: run 47710621333).
+cor_version() {
+  local want ref sha v
+  want="$(cat "$ROOT/VERSION" 2>/dev/null)" || { echo "cor_version: no VERSION in $ROOT" >&2; return 1; }
+  [[ "$want" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "cor_version: VERSION holds '$want', not x.y.z" >&2; return 1; }
+  ref="${CI_BRANCH:-${GITHUB_REF_NAME:-}}"
+  if [ "${CI_REF_TYPE:-${GITHUB_REF_TYPE:-}}" = tag ]; then
+    [ "$ref" = "v$want" ] || { echo "cor_version: the tag $ref is not v$want (VERSION)" >&2; return 1; }
+    v="$want"
+  else
+    sha="$(git -C "$ROOT" rev-parse HEAD)" || return 1
+    v="$want-dev+${sha:0:8}"
+  fi
+  [ "${#v}" -le 23 ] || { echo "cor_version: $v is longer than 23 bytes" >&2; return 1; }
+  printf '%s\n' "$v"
 }
 
-# files_key <pathspec...>: 16 hex digits over the CONTENT (working tree, so an
-# edited checkout counts as well as a clean clone) of the tracked files under the
-# pathspecs, plus the commit of any gitlink among them. Returns 1, printing
+# U31 (MultiCore T215, docs/specs/U31-code-hash-keys.md): every content key hashes the NORMALISED content of a file (ci/code_hash.py:
+# tree-sitter cuts the comments out; a comment that carries a tool directive - synthesis, translate_off/on, pragma, lint_off, verilator ... -
+# stays), the same function ci/lane.sh and ci/dispatch.py decide "changed" with. A comment never moves a key, and neither does a documentation
+# file (code_hash.py is_doc: FROM, *.md, README*, PROVENANCE*, LICENSE*, COPYING*). A file of a type code_hash.py has no grammar for (.mem,
+# .txt, ...) and a file whose parse it cannot trust are hashed as they are. CODE_HASH=raw turns the normalising off, CODE_HASH_DOCS=keep puts
+# the documentation files back; both together give the keys as they were before U31. Fail-closed: without the pinned libraries
+# (ci/codehash-requirements.txt) `code_hash.py check` fails and there is no key, and a stage that fails inside gives no key either (every
+# stage ends in its own `|| exit 1`: bash ignores set -e and pipefail in a subshell on the left of `||`).
+
+# tree_key <pathspec...>: 16 hex digits over the normalised content of the tracked
+# files under the pathspecs (as the git index has them) and the free text in
+# $KEY_EXTRA. Only the content counts, not commits: a push that leaves these files
+# alone, or changes only their comments, gets the same key.
+tree_key() {
+  python3 -I "$CI_CODE/ci/code_hash.py" check >&2 || return 1
+  local body; body="$(mktemp)"
+  (
+    set -eo pipefail
+    idx="$(mktemp)" || exit 1
+    git -C "$ROOT" ls-files -s -- "$@" > "$idx" || { rm -f "$idx"; exit 1; }
+    (cd "$ROOT" && python3 -I "$CI_CODE/ci/code_hash.py" index < "$idx") || { rm -f "$idx"; exit 1; }
+    rm -f "$idx"
+    printf '%s\n' "${KEY_EXTRA:-}"
+  ) > "$body" || { rm -f "$body"; echo "tree_key: a stage failed, no key" >&2; return 1; }
+  sha256sum < "$body" | cut -c1-16
+  rm -f "$body"
+}
+
+# files_key <pathspec...>: 16 hex digits over the normalised CONTENT (working tree,
+# so an edited checkout counts as well as a clean clone) of the tracked files under
+# the pathspecs, plus the commit of any gitlink among them. Returns 1, printing
 # nothing, when a plain pathspec matches no tracked file: a typo in a dependency
 # list must never turn into "depends on nothing". A pathspec that starts with
-# ':(exclude)' only narrows the others. (The form <submodule>//<pathspec>, the
-# content of files inside a submodule, went with the app submodule, U20 A5; the
-# key of every other spec list is what it was.)
+# ':(exclude)' only narrows the others.
 files_key() {
-  local spec list names outer=()
+  local spec list names body outer=()
+  python3 -I "$CI_CODE/ci/code_hash.py" check >&2 || return 1
   for spec in "$@"; do
     case "$spec" in
       ':(exclude)'*) outer+=("$spec"); continue ;;
@@ -74,18 +111,25 @@ files_key() {
     fi
     outer+=("$spec")
   done
-  list="$(mktemp)"; names="$(mktemp)"
+  list="$(mktemp)"; names="$(mktemp)"; body="$(mktemp)"
   if [ ${#outer[@]} -gt 0 ]; then
-    git -C "$ROOT" ls-files -s -- "${outer[@]}" > "$list"
+    git -C "$ROOT" ls-files -s -- "${outer[@]}" > "$list" || { rm -f "$list" "$names" "$body"; echo "files_key: git ls-files failed, no key" >&2; return 1; }
   else
     : > "$list"
   fi
-  awk -F'\t' '{ split($1, a, " "); if (a[1] != "160000") print $2 }' "$list" > "$names"
-  {
-    awk -F'\t' '{ split($1, a, " "); if (a[1] == "160000") print "submodule", a[2], $2 }' "$list"
-    (cd "$ROOT" && git hash-object --stdin-paths < "$names") | paste -d' ' - "$names"
-  } | sha256sum | cut -c1-16
-  rm -f "$list" "$names"
+  # documentation (code_hash.py is_doc) never enters a key: `keep` drops it from the list
+  awk -F'\t' '{ split($1, a, " "); if (a[1] != "160000") print $2 }' "$list" | (cd "$ROOT" && python3 -I "$CI_CODE/ci/code_hash.py" keep) > "$names" \
+    || { rm -f "$list" "$names" "$body"; echo "files_key: the path list failed, no key" >&2; return 1; }
+  (
+    set -eo pipefail
+    awk -F'\t' '{ split($1, a, " "); if (a[1] == "160000") print "submodule", a[2], $2 }' "$list" || exit 1
+    hp="$(mktemp)" || exit 1
+    (cd "$ROOT" && python3 -I "$CI_CODE/ci/code_hash.py" hash-paths < "$names") > "$hp" || { rm -f "$hp"; exit 1; }
+    paste -d' ' "$hp" "$names" || { rm -f "$hp"; exit 1; }
+    rm -f "$hp"
+  ) > "$body" || { rm -f "$list" "$names" "$body"; echo "files_key: a stage failed, no key" >&2; return 1; }
+  sha256sum < "$body" | cut -c1-16
+  rm -f "$list" "$names" "$body"
 }
 
 # tool_versions: the first version line of each simulator on PATH, on one line.
@@ -96,16 +140,18 @@ tool_versions() {
 # gateware_key <part>: what decides a bitstream. The RTL and the build scripts
 # (not the benches), the constraints, our copy of Gideon's files in vendor/gideon
 # (U20 A1: a renewal that moves them counts), the options that change the
-# netlist, the part and the Vivado image. Two files of vendor/gideon are left
+# netlist, the part and the Vivado image. Two parts of vendor/gideon are left
 # out: VENDOR.md only records the commit the copy was made from (hashing it tied
 # the key to the app commit, 2026-10-30, b151154b -> 11265524; MultiCore leaves
-# it out too), and software/io/audio holds a bench input only (sid_coeff.c).
+# it out too; since U31 code_hash.py is_doc drops it as well, the exclude stays so
+# that CODE_HASH=raw CODE_HASH_DOCS=keep gives the pre-U31 key), and
+# software/io/audio holds a bench input only (sid_coeff.c).
 #
 # The excludes need the '/**': a pathspec without it matches the directory
 # entry, not what is under it, so ':(exclude)designs/*/sim' excluded nothing and
 # every bench edit rebuilt the bitstream (found 2026-10-30, U5). Check with
 #   git ls-files designs ':(exclude)designs/*/sim/**' | grep -c /sim/   -> 0
-# GATEWARE_SPECS: the pathspecs of the key (also ci/lane.sh core:trx64u changed, which asks git whether they changed since the base).
+# GATEWARE_SPECS: the pathspecs of the key (also ci/lane.sh core:trx64u changed, which asks code_hash.py whether their code changed since the base).
 GATEWARE_SPECS=(designs constraints cores vendor/gideon tools/vivado_lib.tcl tools/vendor_gideon.sh tools/patches/gideon
   ':(exclude)designs/*/sim/**' ':(exclude)designs/*/build/**'
   ':(exclude)vendor/gideon/VENDOR.md' ':(exclude)vendor/gideon/software/io/audio/**')
