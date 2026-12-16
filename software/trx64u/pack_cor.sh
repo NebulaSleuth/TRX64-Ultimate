@@ -88,8 +88,11 @@ pin sdk_tarball_sha256 > "$A/.sdk"
 DESC="$HERE/base/desc.toml"
 if [ -n "${COR_NAME:-}" ]; then
     DESC="$A/desc.toml"
-    sed -e "s|^name = \"TRX64U\"|name = \"$COR_NAME\"|" -e "s|^title = \"TRX64 C64\"|title = \"${COR_TITLE:-$COR_NAME}\"|" "$HERE/base/desc.toml" > "$DESC"
+    # desc.toml names the TOML A from its own folder (toml_a, since U29); the copy lies elsewhere, so it names the file from the root
+    sed -e "s|^name = \"TRX64U\"|name = \"$COR_NAME\"|" -e "s|^title = \"TRX64 C64\"|title = \"${COR_TITLE:-$COR_NAME}\"|" \
+        -e "s|^toml_a = \"\.\./gateware/|toml_a = \"$HERE/gateware/|" "$HERE/base/desc.toml" > "$DESC"
     grep -q "^name = \"$COR_NAME\"" "$DESC" || { echo "pack_cor.sh: desc.toml has no [core] name line to replace" >&2; exit 1; }
+    if grep -q '^toml_a = "\.\./' "$DESC"; then echo "pack_cor.sh: desc.toml's toml_a is not ../gateware/...: the copy cannot find it" >&2; exit 1; fi
 fi
 python3 -I - "$SDK/tools" "$TB" "$A/desc.bin" "$HERE/base/menu.toml" "$DESC" <<'PY'
 import sys
