@@ -1,9 +1,12 @@
-=== VIC-X build: cut {engine streams sampler overlay cartmodels eth dbgslim sockaud drvdbg}
+=== VIC-X build: cut {engine streams sampler overlay cartmodels eth dbgslim sockaud drvdbg avout}
 === SID: reDIP
+=== ooc c64_core: synthesized into .cache/wifi/ooc_c64_core_815b0c95601718cb.dcp
+=== ip gt_hdmi: built into .cache/wifi/ip_gt_hdmi_55705e991647e985
 === JTAG debug: off (TRX_FEATURES without jtag)
+=== Ethernet: out (TRX_CUT eth), CAPAB_ETH_RMII 0
 === T29: cpu_rdy paths to clk2x timed with two clk2x periods
-=== more passes from build_vx_wifi2/opt.dcp (build.tcl's three: -0.217, -0.083, -0.149 ns)
-=== impl pass (Explore): WNS 0.146 ns
-=== kept: build_vx_wifi3/routed_alt.dcp, Explore (WNS 0.146 ns)
-=== bitstream: build_vx_wifi3/c64_basic.bit
+=== more passes from build_vx_wifi/opt.dcp: Explore WLDrivenBlockPlacement AltSpreadLogic_low ExtraNetDelay_low
+=== impl pass (Explore): WNS 0.124 ns
+=== kept: wifi_alt2/routed_alt.dcp, Explore (WNS 0.124 ns)
+=== bitstream: wifi_alt2/c64_basic.bit
 === done
