@@ -36,9 +36,10 @@ set vicx ../../cores/vicx
 #   dbg alone takes the whole block out, and with it the application's menu, which pauses the machine through it)
 #   sockaud (sock_audio: the SID sockets' audio; the C64 Ultimate has no sockets)  drvdbg (drv_dbg: the drive's comparator and step)
 #   wifi (the WiFi module's UART: no WiFi, the Ethernet stays)  eth (the Ethernet MAC: no Ethernet, the WiFi stays): one of the two per build
+#   avout (av_out: the analogue picture on the A/V port, upstream's U23; it shows the VIC's picture without VIC-X's layers and sprites)
 set cut {}
 if {[info exists ::env(TRX_CUT)]} { set cut $::env(TRX_CUT) }
-foreach c $cut { if {$c ni {engine streams sampler overlay cartmodels dbg dbgslim wifi eth sockaud drvdbg}} { error "TRX_CUT: engine streams sampler overlay cartmodels dbg dbgslim wifi eth sockaud drvdbg" } }
+foreach c $cut { if {$c ni {engine streams sampler overlay cartmodels dbg dbgslim wifi eth sockaud drvdbg avout}} { error "TRX_CUT: engine streams sampler overlay cartmodels dbg dbgslim wifi eth sockaud drvdbg avout" } }
 puts "=== VIC-X build: cut {$cut}"
 proc cutf {what file stub} { if {$what in $::cut} { return $stub } else { return $file } }
 set sid_rtl [glob $trxsid/rtl/*.v]
@@ -165,10 +166,12 @@ read_verilog -sv hdmi_gtp.v
 # unforked ones come from the vendor tree. The core's own copy ($core/hdmi, core_read above) is a different synthesis run.
 read_verilog -sv [list {*}[glob hdmi_enc/*.sv] hdmi_enc/hdmi.v $core/hdmi/audio_sample_packet.sv $core/hdmi/audio_info_frame.sv \
   $core/hdmi/source_product_description_info_frame.sv]
-read_verilog $core_stub top.v vic_scaler.v pal_ram.v hdmi_timing.v mode_req.v cdce_mode.v tmds_rep.v mode_ctl.v c64u_keyboard.v bling_keyboard.v jtag_dbg.v ddr2_port.v ddr2_ctrl.v ddr2_lean.v cal_seq.v i2s_out.v [cutf sockaud sock_audio.v stubs/sock_audio_stub.v] \
+read_verilog $core_stub top.v vic_scaler.v pal_ram.v [cutf avout av_out.v stubs/av_out_stub.v] hdmi_timing.v mode_req.v cdce_mode.v tmds_rep.v mode_ctl.v c64u_keyboard.v bling_keyboard.v jtag_dbg.v ddr2_port.v ddr2_ctrl.v ddr2_lean.v cal_seq.v i2s_out.v [cutf sockaud sock_audio.v stubs/sock_audio_stub.v] \
   con_ring.v [cutf streams udp_stream.v stubs/udp_stream_stub.v] [cutf streams udp_audio.v stubs/udp_audio_stub.v] stream_mux.v app_i2c.v [cutf overlay overlay.v stubs/overlay_stub.v] usb_phy.v iec_bus.v \
   cart_fill.v trx_io.v trx_sys.v dma_win.v pix_layer.v c64_text.v [cutf engine trx_engine.v stubs/trx_engine_stub.v] [cutf drvdbg drv_dbg.v stubs/drv_dbg_stub.v] app_input.v rv_dbg.v vicx_ddr.v vicx_c64ram.v
-read_verilog bling_io.v case_leds.v reu_ddr_map.v
+read_verilog bling_io.v case_leds.v reu_ddr_map.v ui_buttons.v
+# U29: pot_pins (PADDLE_DIS / PADDLE_ADJ) lives in the file whose pot_port the core reads ($trxsid/rtl, core_read)
+read_verilog $trxsid/rtl/pot_port.v
 # Gideon's RISC-V and the blocks around it (vendor/gideon), our boot ROM package
 # for his bootrom_8k, his 1541 drive (drive_unit.vhd, drive_mem.vhd), his
 # command interface (the UCI, uci_unit.vhd), and ultimate_sys.vhd that puts
@@ -290,9 +293,14 @@ resize_pblock pb_c64mem -add {CLOCKREGION_X0Y0:CLOCKREGION_X0Y2 CLOCKREGION_X1Y1
 # the multiplier, the directives stay for the rest of the design.
 write_checkpoint -force $bdir/opt.dcp
 
-# One implementation pass: place, phys_opt, route, phys_opt. Returns the worst setup slack.
+# One implementation pass: place, phys_opt, route, phys_opt. Returns the worst setup slack,
+# or -1000.0 when the placer gives up ([Place 30-99] "failed to commit all instances": the
+# 60 Hz sync change of av_out.v tipped ExtraTimingOpt into it, U23 2026-12-01).
 proc impl_pass {place_dir} {
-  place_design -directive $place_dir
+  if {[catch {place_design -directive $place_dir} e]} {
+    puts "=== impl pass ($place_dir): placement failed: $e"
+    return -1000.0
+  }
   phys_opt_design -directive AggressiveExplore
   route_design -directive Explore
   phys_opt_design -directive AggressiveExplore
@@ -301,15 +309,19 @@ proc impl_pass {place_dir} {
   return [get_property SLACK $p]
 }
 
-# The chip is ~99.9 % slices, so placement decides timing. A failed first pass gets a
-# second one with directives that spread logic / pessimise net delay, from the same
-# post-opt checkpoint; the better of the two is kept (docs/architecture-reset-2026-10-05.md).
+# The chip is ~99.9 % slices, so placement decides timing. A first pass that misses timing
+# or does not place gets further passes with directives that spread logic / pessimise net
+# delay, from the same post-opt checkpoint, until one meets timing; the best routed one is
+# kept (docs/architecture-reset-2026-10-05.md). No pass placed = the build fails.
 set wns [impl_pass ExtraTimingOpt]
 puts "=== impl pass 1 (ExtraTimingOpt): WNS $wns ns"
 if {$wns < 0} {
-  write_checkpoint -force $bdir/routed_pass1.dcp
   set best $wns
-  set best_dcp $bdir/routed_pass1.dcp
+  set best_dcp ""
+  if {$wns > -1000.0} {
+    write_checkpoint -force $bdir/routed_pass1.dcp
+    set best_dcp $bdir/routed_pass1.dcp
+  }
   foreach dir {AltSpreadLogic_high ExtraNetDelay_high} {
     open_checkpoint $bdir/opt.dcp
     set w [impl_pass $dir]
@@ -321,6 +333,7 @@ if {$wns < 0} {
     }
     if {$w >= 0} { break }
   }
+  if {$best_dcp eq ""} { error "no implementation pass placed the design" }
   open_checkpoint $best_dcp
   puts "=== kept: $best_dcp (WNS $best ns)"
 }

@@ -10,8 +10,8 @@
 #     core:trx64u      changed | build | package | deliver | emu
 #   The tree lane has step 1 only (ci/lint.sh tree, its own job).
 #
-# The steps (MultiCore T239.5 D8): 1 lint (ci/lint.sh <lane>), 2 unit tests (the bitstream lane: the benches, on demand, job sims; the core has no unit
-# tests of its own), 3 changed, 4 comparison (the reverse lint of step 1; the TOML A against the RTL waits for the SDK's rtl_check.py fix, U18 §5),
+# The steps (MultiCore T239.5 D8): 1 lint (ci/lint.sh <lane>), 2 unit tests (the bitstream lane: the benches, on demand, job sims; the core's one host
+# test, tests/monsrv of software/trx64u, runs in step 1 beside the reverse lint, U24 T2), 3 changed, 4 comparison (in step 1: the reverse lint and the TOML A against the RTL, rtl_check.py check),
 # 5 what must be in it and 7 complete and fits (both inside pack_cor.sh: app_build.py's link against the TOML A and B, the symbol check, cor_pack.py's
 # --ops check, the heap check), 6 build, 8-10 none (the SDK's coreapp test units name no trx64u test), 11 package, 12 emulator (emu, its own job),
 # 13 deliver (the artifact of the job).
@@ -27,20 +27,16 @@ done
 lane="${1:?usage: ci/lane.sh <lane> <step>}" step="${2:?usage: ci/lane.sh <lane> <step>}"
 die() { echo "LANE RED: $lane $step: $*" >&2; exit 1; }
 say() { echo "=== $lane $step: $*"; }
-differs() {   # differs <base> <pathspec>... : yes or no; a failing git diff (exit > 1) is red, not "yes"
-  local rc=0; git -C "$ROOT" diff --quiet "$1" HEAD -- "${@:2}" || rc=$?
-  case $rc in 0) echo no ;; 1) echo yes ;; *) die "git diff $1..HEAD failed (exit $rc)" ;; esac
+differs() {   # differs <base> <pathspec>... : yes or no, by code (U31: ci/code_hash.py changed, the normaliser of the keys: a comment-only or
+              # documentation-only edit is "no"); a failing git diff or a missing install is red, not an answer
+  local out
+  out="$(cd "$ROOT" && python3 -I "$CI_CODE/ci/code_hash.py" changed "$1" HEAD -- "${@:2}")" || die "ci/code_hash.py changed $1 HEAD failed"
+  if [ -n "$out" ]; then echo yes; else echo no; fi
 }
 entry() {   # the one entry of ci/keys.sh (an assignment in the caller: a failure ends the step)
   local e; e="$("$CI_CODE/ci/fetch_bits.sh" --names)"
   [[ "$e" =~ ^c64u-[0-9a-f]{16}$ ]] || die "ci/keys.sh printed '$e', not one entry c64u-<key>"
   printf '%s\n' "$e"
-}
-# the version the .cor carries: a v<x.y.z> tag's x.y.z, else <branch>-<sha8> (as the Gitea stage cor names it)
-cor_version() {
-  local ref; ref="${CI_BRANCH:-${GITHUB_REF_NAME:-}}"
-  if [ "${CI_REF_TYPE:-${GITHUB_REF_TYPE:-}}" = tag ] && [[ "$ref" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then echo "${BASH_REMATCH[1]}"
-  else echo "$(branch_slug)-$(git -C "$ROOT" rev-parse --short=8 HEAD)"; fi
 }
 
 case "$lane" in
@@ -72,8 +68,8 @@ core:trx64u)
   T="$ROOT/software/trx64u"; out="$HANDOFF/core-trx64u"; d="$HANDOFF/deliver-trx64u"
   mkdir -p "$out"
   case "$step" in
-    # 3: what this push changed for the core against the dispatcher's base: the gateware (the pathspecs of gateware_key in ci/lib.sh; the key hashes
-    # blob ids, so "yes" here means a new key), its TOML A, the app (software/trx64u)
+    # 3: what this push changed for the core against the dispatcher's base, by code (differs): the gateware (the pathspecs of gateware_key in
+    # ci/lib.sh; the key hashes the same normalised content, so "yes" here means a new key), its TOML A, the app (software/trx64u)
     changed)
       [ -f "$HANDOFF/plan.json" ] || die "no plan.json from the dispatcher"
       base="$(python3 -I -c 'import json,sys; print((json.load(open(sys.argv[1])).get("base") or {}).get("commit") or "")' "$HANDOFF/plan.json")"
@@ -85,7 +81,7 @@ core:trx64u)
       fi
       printf '%s\n' "gateware=$gw" "toml_a=$ta" "app=$ap" > "$out/changed"
       say "the gateware: $gw, its TOML A: $ta, the app: $ap (base ${base:-none})" ;;
-    # 6: the SDK from its pinned release (sdk.pin sdk_release, D11), then our libraries and the two sub-apps, trex_crt and online (build.sh)
+    # 6: the SDK from its pinned release (sdk.pin sdk_release, D11), then the sub-app trex_crt (build.sh; our libraries are linked in step package)
     build)
       sh "$T/fetch_sdk.sh" "${SDK_FETCH:---release}"
       sh "$T/build.sh" ;;
@@ -93,18 +89,18 @@ core:trx64u)
     package)
       e="$(entry)"; bit="${CI_BIT_CACHE:?CI_BIT_CACHE}/$e/c64_basic.bit"
       [ -s "$bit" ] || die "no $e/c64_basic.bit among the restored bitstreams (the lane bits:c64_basic)"
-      ver="$(cor_version)"
+      ver="$(cor_version)"     # ci/lib.sh, U38: x.y.z on a v* tag, else <x.y.z>-dev+<sha8>
       say "$e/c64_basic.bit, version $ver"
       sh "$T/pack_cor.sh" --no-build --bit "$bit" --bit-commit "$(git -C "$ROOT" rev-parse --short=8 HEAD)" --version "$ver" --out "$out/cor/trx64u.cor" ;;
-    # 13: the .cor, the two sub-apps it carries (U20 D22: the fw- pre-release ships them beside it, checked to be the bytes in the .cor's records 7 and 8),
+    # 13: the .cor, the sub-app it carries (U20 D22: the fw- pre-release ships it beside it, checked to be the bytes in the .cor's record 8),
     # the app's ELF (the emulator's symbols) and deliver.json (what ci/prerelease.sh puts into manifest.json)
     deliver)
       [ -s "$out/cor/trx64u.cor" ] || die "no trx64u.cor (step package)"
       e="$(entry)"
       rm -rf "$d"; mkdir -p "$d"
       cp "$out/cor/trx64u.cor" "$d/trx64u.cor"
-      cp "$T/build/trex_crt/trex_crt.u2a" "$T/build/online/online.u2a" "$d/"
-      python3 -I - "$T/tools" "$d" <<'PY' || die "the sub-apps are not the ones trx64u.cor carries"
+      cp "$T/build/trex_crt/trex_crt.u2a" "$d/"
+      python3 -I - "$T/tools" "$d" <<'PY' || die "the sub-app is not the one trx64u.cor carries"
 import os, sys
 sys.path.insert(0, sys.argv[1])
 import emu_ops
@@ -117,14 +113,15 @@ print("    " + ", ".join(sorted(emu_ops.SUBAPPS)) + ": the bytes trx64u.cor carr
 PY
       cp "$T/build/app/app.elf" "$d/trx64u.elf"
       pin() { sed -n "s/^$1=//p" "$T/sdk.pin"; }
-      python3 -I - "$d/deliver.json" "$(git -C "$ROOT" rev-parse HEAD)" "$(cor_version)" "$e" "${BUILDS_TAG_PREFIX}bit-$e" \
+      ver="$(cor_version)"
+      python3 -I - "$d/deliver.json" "$(git -C "$ROOT" rev-parse HEAD)" "$ver" "$e" "${BUILDS_TAG_PREFIX}bit-$e" \
         "$(sha256sum "${CI_BIT_CACHE:?}/$e/c64_basic.bit" | cut -d' ' -f1)" "$(pin sdk_version)" "$(pin source_commit)" "$(pin sdk_release)" "$(pin sdk_tarball_sha256)" <<'PY'
 import json, sys
 out, commit, ver, entry, tag, bitsha, sdkv, sdkc, sdkr, sdks = sys.argv[1:]
 json.dump({"commit": commit, "version": ver, "bitstream": {"entry": entry, "release": tag, "c64_basic.bit": bitsha},
            "sdk": {"version": sdkv, "commit": sdkc, "release": sdkr, "tarball_sha256": sdks}}, open(out, "w"), indent=2, sort_keys=True)
 PY
-      (cd "$d" && sha256sum trx64u.cor trex_crt.u2a online.u2a trx64u.elf deliver.json | tee SHA256SUMS) ;;
+      (cd "$d" && sha256sum trx64u.cor trex_crt.u2a trx64u.elf deliver.json | tee SHA256SUMS) ;;
     # 12: the .cor in ue2emu with its own app (software/trx64u/tools/emu_ops.py: READY., the ping of the monitor library, the operations and states the
     # running app registers against base/ops_trx64u.txt, both ways)
     emu)

@@ -43,6 +43,10 @@ and the size and SHA-256 of every part.
    cache folder per variant (`.cache/<variant>`; two builds into one cache at the same time lose both). `build.tcl` runs
    one placement and, if timing misses, up to two more with other directives from the same checkpoint and keeps the
    best. The release stops if the worst setup slack is negative or the build's cut list is not `vicx.env`'s.
+   When all three miss, `designs/c64_basic/more_passes.tcl` goes on from the build's `opt.dcp` with other placement
+   directives (its head says how to start it; several runs can draw at the same time, each with its own list). Give
+   its bitstream to `tools/vicx_release.sh --bit`: the script reads the cut list from the log of the build the run
+   went on from.
 2. **Application**: `software/trx64u`, this repository's copy of the trx64u application part, against the SDK pinned in
    `software/trx64u/sdk.pin` (fetched from the public builds repository and checked against the pinned SHA-256 by
    `fetch_sdk.sh --release`), compiled and linked in the build image the upstream CI uses (pinned by digest in
@@ -74,6 +78,14 @@ older application with the descriptor compiled in; there the name could not be c
   `designs/c64_basic/top.v`, `c64_core.v`, `vic_scaler.v`, `build.tcl` (the cut list), and for the identity
   `software/trx64u/pack_cor.sh` (about ten lines: the three names from the environment, the descriptor's copy).
   `desc.toml` is not edited.
+- A block upstream adds has to fit: the device is full. Read `utilization_synth.rpt` of the first build after a merge
+  (about 31,400 LUTs at synthesis is what has placed and met timing so far) and give a new block a token in
+  `build.tcl`'s `TRX_CUT` with a stub in `designs/c64_basic/stubs/` if it does not. Upstream 0.4.2's `av_out.v` (the
+  analogue picture on the A/V port, with `pix_layer`'s copy of the menu layer for it) is cut this way (`avout`): with it
+  the design is 32,355 LUTs at synthesis and no placement pass places it, and it shows the VIC's picture without
+  VIC-X's layers and sprites. The Protopad, the POT lines and the board's buttons of 0.4.2 are in.
+- `desc.toml` names the register description by a path from its own folder (`toml_a`); `pack_cor.sh` writes the path
+  from the root into the descriptor's copy and stops if the line no longer looks like that.
 - When upstream moves `sdk.pin`, the application follows by itself; if the build image changes, take the new digest
   from `.github/workflows/matrix.yml` into `tools/vicx_release.sh`.
 - If upstream renames its core (`name = "TRX64U"` or `title = "TRX64 C64"` in `desc.toml`), `pack_cor.sh` stops with
