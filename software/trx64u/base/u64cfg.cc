@@ -6,7 +6,7 @@
 // What is different: the values come from this application's settings (menu.toml groups video, audio, sid, input, expert) instead of a ConfigStore, and
 // the system mode goes to the host's picture layer (board.video_set_system, which applies it through app/video/videomode.cc's video_apply).
 // U18: built as the trx64u library against the TRX64 SDK (base 3.3). The settings are read and written through the settings
-// group (setting.cc), the SID chips through the C64's memory window (api->c64), the keys, the SID sockets' supply, the video PLL, the picture layer, the
+// group (setting.cc), the SID chips through the C64's memory window (io->ram_read, ram_write), the keys, the SID sockets' supply, the video PLL, the picture layer, the
 // case LEDs and the ESP32 through the 3.3 groups io and board (g_api->io, board); every register through the driver table: the C64's I/O page, the U64
 // page, the speaker, reSID8, the mixer's and the speaker's gains, both palettes (core blocks of the TOML A since Alex's split, U18 §5 2026-11-24) and the
 // cartridge port's page. lib_trx64u.cc lists the operations and states of this file with their names and arguments.
@@ -589,7 +589,7 @@ int u64cfg_sid_map(uint8_t *data)
 // Run once at the start, as FW runs it in U64Config's constructor, on the machine let out of reset and stopped, over the DMA window. Types as sid_type_names:
 // 1 6581, 2 8580, 3 FPGASID, 4 SwinSID, 5 ARMSID, 6 ARM2SID, 8 FPGASID Dukestah, 9 PDsid, 10 SIDKick, 11 SIDKick Pico. A found FPGASID is set up from its settings
 // as SidDeviceFpgaSid does (sid_device_fpgasid.cc:126-144, S_effectuate :235); the Dukestah probe follows FW detectDukestahAdapter (u64_config.cc:746).
-// The chips are reached through the C64's memory window (api->c64), one byte per access: register r of socket s is $D400 + $100 * s + r.
+// The chips are reached through the C64's memory window (io->ram_read, ram_write), one byte per access: register r of socket s is $D400 + $100 * s + r.
 static uint8_t sr_rd(int s, uint32_t r) { return c64_peek(0xD400u + 0x100u * (uint32_t)s + r); }
 static void sr_wr(int s, uint32_t r, uint8_t v) { c64_poke(0xD400u + 0x100u * (uint32_t)s + r, v); }
 #define PEEK2() ((void)c64_peek(2))
@@ -1191,7 +1191,7 @@ static bool g_detected;
 // supply of a 6581 is only ever raised for a type 1 (write_sid_sockets) that the read-outs agreed on, and a new one switches its socket off. If the
 // machine does not stop in time nothing is written to a chip and every type stays 0 (FW would have used the stored type; a swapped chip must never
 // keep a 6581's supply). The type is stored after FW's CFG_SID1_TYPE (the settings file), and compared with the one of the last start. Without the
-// C64's memory window (api->c64) no chip can be looked at: the detection waits for a later call.
+// C64's memory window (io->ram_read, ram_write) no chip can be looked at: the detection waits for a later call.
 static void sid_types_detect(void)
 {
     const SvcSettings *set = g_api->settings;
@@ -1468,4 +1468,78 @@ int op_power_cycle(CoreCtx *, const OpArgs &, OpOut &o)
     }
     snprintf(o.msg, o.msglen, "Power cycle sent to the control module");
     return OPE_OK;
+}
+
+// ---- U26: the USB pad as a Protopad (docs/specs/U26-protopad.md) ---------------------------------------------------------------------------------------
+// The base's pad service writes the pad's 12 buttons into trx_pad.port1 / port2 (menu.toml [pad] regs). This keeps trx_pad.mode: the Protopad bit only
+// on the port the pad feeds (a game that probes the other port for a Protopad finds none there; a real joystick in it stays a joystick), and
+// pot_off1 while a USB mouse is plugged (D3: the mouse is a 1351 on port 1, desc.toml [mouse]: the base writes pot.pot_x1 / pot_y1 / pot_mode, U29). mode is read back
+// and written when it differs, so a fresh bitstream (all zero) gets it again at the next pace.
+static int g_pad_port = 1;          // 0 port 1, 1 port 2: "USB Controller Port" (default Port 2)
+static int g_pad_proto = 0;         // "USB Controller Mode": 0 Joystick, 1 Protopad
+static int g_pad_mouse = 0;         // a USB mouse is plugged (state usb.mouse)
+static unsigned g_pad_polls = 0;
+
+static bool trx_pad(void)
+{
+    return g_api->io && (DRV_ident_caps3_RD() & DRV_ident_caps3_protopad_MASK);
+}
+
+static void pad_mode_write(void)
+{
+    if (!trx_pad()) {
+        return;
+    }
+    uint8_t m = 0;
+    if (g_pad_proto) {
+        m |= g_pad_port ? DRV_trx_pad_mode_protopad2_MASK : DRV_trx_pad_mode_protopad1_MASK;
+    }
+    if (g_pad_mouse) {
+        m |= DRV_trx_pad_mode_pot_off1_MASK;
+    }
+    if (DRV_trx_pad_mode_RD() != m) {
+        DRV_trx_pad_mode_WR(m);
+    }
+}
+
+static void pad_mouse_look(void)
+{
+    const char *v = g_api->ops ? g_api->ops->state("usb.mouse", 0) : 0;
+    g_pad_mouse = v && v[0] && strcmp(v, "none") != 0;
+}
+
+// "USB Controller Mode" (core setting): 0 Joystick, 1 Protopad
+int op_pad_mode(CoreCtx *, const OpArgs &a, OpOut &o)
+{
+    if (!trx_pad()) {
+        snprintf(o.msg, o.msglen, "This bitstream has no Protopad (U26)");
+        return a.i(0) ? OPE_FAILED : OPE_OK;
+    }
+    g_pad_proto = a.i(0) ? 1 : 0;
+    pad_mouse_look();
+    pad_mode_write();
+    return OPE_OK;
+}
+
+// "USB Controller Port" (core setting): the base's pad.port (which register the pad writes), then the Protopad bit follows it
+int op_pad_port(CoreCtx *, const OpArgs &a, OpOut &o)
+{
+    OpIn in = in_int("value", a.i(0) ? 1 : 0);
+    int rc = op_call("pad.port", &in, 1, o.msg, o.msglen);
+    if (rc == OPE_OK) {
+        g_pad_port = a.i(0) ? 1 : 0;
+        pad_mode_write();
+    }
+    return rc;
+}
+
+// The poll of menu.toml [poll]: the base's pad.poll (the buttons), and every 16th time (about 250 ms) whether a mouse is plugged (D3)
+int op_pad_pace(CoreCtx *, const OpArgs &, OpOut &o)
+{
+    int rc = op_call("pad.poll", 0, 0, o.msg, o.msglen);
+    if ((g_pad_polls++ & 15) == 0) {
+        pad_mouse_look();
+        pad_mode_write();
+    }
+    return rc;
 }

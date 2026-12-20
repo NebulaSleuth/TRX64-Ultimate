@@ -21,8 +21,10 @@
 //     pixel clock below 25 MHz x gear repeat each pixel (gear 2, 3 or 5:
 //     hdmi_timing's ce, tmds_rep.v).
 // Keyboard: the C64U's own, scanned over I2C (c64u_keyboard); joysticks and
-// RESTORE straight from their pins. Tied off: tape. The expansion port and the
-// SID sockets: docs/specs/T16-cartridge-port.md §13. The serial bus
+// RESTORE straight from their pins; the ports' POT lines (paddles, a 1351 mouse)
+// through the board's comparators and PADDLE_DIS / PADDLE_ADJ (U29). Tied off:
+// tape. The expansion port and the SID sockets:
+// docs/specs/T16-cartridge-port.md §13. The serial bus
 // joins the C64, the app's drive A and the board's IEC port (iec_bus.v).
 //
 // Next to the C64: Gideon's RISC-V (rvlite, 100 MHz) with the stubs the U64-II
@@ -76,6 +78,10 @@ module top #(
     input  wire [4:0] KBJOY_1_JOY, KBJOY_2_JOY, // up, down, left, right, fire; low = pressed
     input  wire       KBJOY_RESTORE,            // low = pressed
     input  wire       KBJOY_INT,                // keyboard controller interrupt (1.8 V)
+    // U29: the joystick ports' POT lines: four comparators X1 Y1 X2 Y2 (1.8 V, 1 = the line is above the threshold) and the
+    // two pins shared by both ports, driven per phase of the SID's POT counter as POT_PINS says (trx_io 0x050), else released
+    input  wire [3:0] PADDLE_CMP,
+    output wire       PADDLE_DIS, PADDLE_ADJ,
     input  wire       BLING_KEYB,               // serial line from the keyboard (Bling) board
     output wire       CIA_BUFFER_EN, CIA_PWR_EN, // C64-side port buffers and their supply
     output wire       AUDIO_MCLK, AUDIO_BCLK, AUDIO_LRCLK, AUDIO_SDI,  // I2S to the codec
@@ -98,6 +104,7 @@ module top #(
     output wire       FLASH_CSn, FLASH_MOSI,    // configuration flash; SCK is CCLK
     input  wire       FLASH_MISO,
     input  wire       WIFI_RXD, WIFI_CTS,
+    input  wire [2:0] UI_BUTTON,            // U33 (MultiCore T195): the board's three buttons (left, middle, right), low = pressed, pull-ups in pins.xdc
     input  wire       ULPI_CLOCK, ULPI_NXT, ULPI_DIR,   // USB PHY (usb_phy.v)
     output wire       ULPI_STP, ULPI_RESET, ULPI_REFCLK,
     inout  wire [7:0] ULPI_DATA,
@@ -115,7 +122,10 @@ module top #(
     output wire [0:0]  ddr2_ck_p, ddr2_ck_n, ddr2_cke, ddr2_cs_n, ddr2_odt,
     output wire [1:0]  ddr2_dm,
     output wire        BLING_LED,           // keyboard LEDs, WS2812 chain
-    output wire        LED_DATA, LED_CLOCK  // case LED strip, WS2812 or APA102
+    output wire        LED_DATA, LED_CLOCK, // case LED strip, WS2812 or APA102
+    // U23: the A/V port (the 9-pin DIN): RGB or Y/C + composite into the board's video DAC, csync, the SCART RGB switch (av_out.v)
+    output wire [9:2]  AVID_R, AVID_G, AVID_B,
+    output wire        AVID_CLK, AVID_SYNCn, AVID_FB
 );
 `include "hdmi_modes.vh"                // U16: the HDMI rows (hm_rate, hm_rate_alt, hm_aspect here)
     // The expansion port (T16 §13): c64_core's slot_port.v drives it; idle
@@ -448,6 +458,8 @@ module top #(
     wire  [4:0] app_joy1, app_joy2;
     wire        app_reset, app_restore, app_freeze;
     wire        core_reset_req;             // the C64's chips in reset (T39)
+    wire  [2:0] ui_btn;                 // U33 (MultiCore T195): UI_BUTTON debounced, high = pressed (ui_buttons.v, cpu_clk)
+    wire        ult_t1k;                // U33 (MultiCore T195): ultimate_sys's 1 ms tick, one cpu_clk wide, for ui_buttons' debounce
     wire        c64_halted;                 // machine pause (c64_core.v), sys_clk
     wire        speaker_en;
     wire  [3:0] speaker_vol;            // U2PIO_SPEAKER_EN volume, unused (the mixer sets it)
@@ -462,6 +474,8 @@ module top #(
     wire  [1:0] sid_waves, sid_res;
     wire  [3:0] sid_digi;
     wire [49:0] sid_rs8;                 // trx_io page 0 0x040: the reSID8 filter control (T25.5)
+    wire  [7:0] pot_pins_r, pot_x1, pot_y1;  // trx_io page 0 0x050-0x053: the POT lines (U29)
+    wire        pot_mode;
     wire        sid_resid8;              // the engine is the 8-SID reDIP (CAPS3 b0)
     wire        sidcv_we;
     wire [11:0] sidcv_addr;
@@ -653,7 +667,7 @@ module top #(
         .restore_pin(restore_cpu_s2), .scanlines(scanlines), .c64_dbg_tgl(d7ff_tgl), .c64_dbg_data(d7ff_hold),
         .iec_reset_n(iec_rst_n_cpu),
         .app_keys(app_keys), .app_reset(app_reset), .app_restore(app_restore), .app_freeze(app_freeze),
-        .app_joy1(app_joy1), .app_joy2(app_joy2), .c64_reset_sense(core_reset_req),
+        .app_joy1(app_joy1), .app_joy2(app_joy2), .c64_reset_sense(core_reset_req), .ui_btn(ui_btn), .tick_1kHz_o(ult_t1k),
         .hdmi_hpd(HDMI_HPD), .hdmi_ddc_en(HDMI_DDC_EN),
         .flash_csn(FLASH_CSn), .flash_sck(flash_sck), .flash_mosi(FLASH_MOSI),
         .flash_miso(FLASH_MISO),
@@ -822,8 +836,9 @@ module top #(
     // write counter), the GMod2 EEPROM window. The responder configuration
     // goes into the C64 clock as it is: the app writes it before the cartridge
     // starts and leaves it alone while it runs.
+    wire [27:0] pad_cfg;                // U26: trx_io page 0 0x054-0x058 (cpu_clk) into the core's Protopad responders
     trx_io tio (
-        .clk(cpu_clk), .we(cw_we), .re(cw_re), .addr(cw_addr), .wdata(cw_wdata), .rdata(cw_rdata),
+        .clk(cpu_clk), .bus_we(cw_we), .bus_re(cw_re), .bus_addr(cw_addr), .bus_wdata(cw_wdata), .rdata(cw_rdata),
         .ack(cw_ack), .irq(cw_irq),
         .rq_tgl(trx_rq_tgl), .rq_addr(trx_rq_addr), .rq_we(trx_rq_we), .rq_wdata(trx_rq_wdata),
         .rs_tgl(trx_rs_tgl), .rs_rdata(trx_rs_rdata), .stop_tgl(stop_tgl), .cap_tgl(cap_tgl),
@@ -834,7 +849,8 @@ module top #(
         .ee_addr(cart_ee_addr), .ee_we(cart_ee_we), .ee_wdata(cart_ee_wdata), .ee_rdata(cart_ee_rdata),
         .p6_we(px_we), .p6_re(px_re), .p6_rdata(px_rdata), .ev_vsync(px_ev_vsync), .ev_flip(px_ev_flip),
         .build(usr_access), .ddr_cal(ddr_cal),
-        .caps3({6'd0, 1'b1, sid_resid8}), .rs8_cfg(sid_rs8),   // b1: the lens unit's look covers the I/O page (U13)
+        .caps3({5'd0, 1'b1, 1'b1, sid_resid8}), .rs8_cfg(sid_rs8),   // b1: the lens unit's look covers the I/O page (U13); b2: U26's Protopad
+        .pot_pins(pot_pins_r), .pot_mode(pot_mode), .pot_x1(pot_x1), .pot_y1(pot_y1), .pad_cfg(pad_cfg),
         .sm_tgl(smp_a_tgl), .sm_addr(smp_a_addr), .sm_we(smp_a_we), .sm_wdata(smp_a_wdata),
         .sm_rs_tgl(smp_a_rs_tgl), .sm_rdata(smp_a_rdata)
     );
@@ -932,6 +948,19 @@ module top #(
         pins_s1 <= ~{KBJOY_RESTORE, KBJOY_2_JOY, KBJOY_1_JOY};
         pins_s2 <= pins_s1;
     end
+    // U29: the POT comparators into the C64 clock (pot_port in c64_top takes them), and the two pins: pot_pins
+    // (cores/trx_sid/rtl/pot_port.v) drives them in the app's clock, from the SID's discharge phase and POT_PINS
+    (* ASYNC_REG = "TRUE" *) reg [3:0] pcmp_s1 = 4'd0, pcmp_s2 = 4'd0;
+    always @(posedge sys_clk) begin
+        pcmp_s1 <= PADDLE_CMP;
+        pcmp_s2 <= pcmp_s1;
+    end
+    wire        pot_dis;                // c64_core: the SID's POT discharge phase (its gated clock)
+    wire        pdis_o, pdis_en, padj_o, padj_en;
+    pot_pins potpins (.clk(cpu_clk), .dis(pot_dis), .pins(pot_pins_r),
+                      .dis_o(pdis_o), .dis_en(pdis_en), .adj_o(padj_o), .adj_en(padj_en));
+    OBUFT b_pdis (.O(PADDLE_DIS), .I(pdis_o), .T(~pdis_en));
+    OBUFT b_padj (.O(PADDLE_ADJ), .I(padj_o), .T(~padj_en));
     // the app's own scans (KEYB_ROW, KEYB_JOY, ultimate_sys.vhd) in the CPU's clock
     (* ASYNC_REG = "TRUE" *) reg [9:0] joys_cpu_s1, joys_cpu_s2;
     always @(posedge cpu_clk) begin
@@ -1270,6 +1299,21 @@ module top #(
         vmode_s1  <= vmode;
         vmode_sys <= vmode_s1;
     end
+
+    // ---- U23: the analogue picture on the A/V port, on the VIC's own raster (av_out.v), the pixel layer over it (pix_layer.v) --
+    wire [11:0] av_hc;
+    wire [8:0]  av_tl, av_ga;
+    wire        av_v60, av_on, av_il, av_fo;
+    wire [15:0] av_fg;
+    av_out avo (
+        .clk(sys_clk), .pix(pix_color), .px(pix_x), .py(pix_y), .vmode(vmode_sys), .fmt(video_fmt), .blank(c64_halted),
+        .pal_clk(cpu_clk), .pal_we(pal_we), .pal_addr(pal_addr), .pal_wdata(pal_wdata),
+        .hc(av_hc), .tl(av_tl), .v60_o(av_v60), .il_o(av_il), .fo_o(av_fo), .ly_fg(av_fg), .ly_on(av_on), .ly_ga(av_ga),
+        .r_o(AVID_R), .g_o(AVID_G), .b_o(AVID_B), .syn_n(AVID_SYNCn), .fb(AVID_FB)
+    );
+    // the DAC's clock: the inverted sys_clk, so it takes each word (IOB flops on the rising edge) half a clock later
+    ODDR #(.DDR_CLK_EDGE("SAME_EDGE")) fwd_avid (.Q(AVID_CLK), .C(sys_clk), .CE(1'b1),
+        .D1(1'b0), .D2(1'b1), .R(1'b0), .S(1'b0));
     // the C64 keyboard and joysticks: the physical ones (keys_s2, pins_s2,
     // bl_restore) with the app's (T38); the physical ones stay on their own
     wire [63:0] c64_keys;
@@ -1446,7 +1490,8 @@ module top #(
         .vxm_done_tgl(vxm_done_tgl), .vxm_rdata0(vxm_rdata0), .vxm_rdata1(vxm_rdata1),
         .vxc_req_tgl(vxc_req_tgl), .vxc_we(vxc_we), .vxc_addr(vxc_addr), .vxc_wdata(vxc_wdata), .vxc_be(vxc_be),
         .vxc_done_tgl(vxc_done_tgl), .vxc_rdata(vxc_rdata),
-        .keys(c64_keys), .joy1(c64_joy1), .joy2(c64_joy2), .restore(c64_restore), .freeze_btn(c64_freeze),
+        .keys(c64_keys), .joy1(c64_joy1), .joy2(c64_joy2), .pad_cfg(pad_cfg), .restore(c64_restore), .freeze_btn(c64_freeze),
+        .pot_cmp(pcmp_s2), .pot_dis(pot_dis), .pot_mode(pot_mode), .pot_x1(pot_x1), .pot_y1(pot_y1),
         .iec_atn_o(c64_atn_o), .iec_clk_o(c64_clk_o), .iec_data_o(c64_data_o),
         .iec_atn_i(c64_atn_i), .iec_clk_i(c64_clk_i), .iec_data_i(c64_data_i),
         .sb_addr(sb_addr), .sb_rdata(sb_rdata), .sb_frozen(sb_frozen),
@@ -1641,7 +1686,7 @@ module top #(
         .own_keyboard(ovl_own)
     );
 
-    // the pixel layer (DDR2, RGB565) on top of that, and the still capture
+    // the pixel layer (DDR2, RGB565) on top of that, its copy for the A/V port's picture (av_out, U23), and the still capture
     // (trx_io page 6, mig_arb's video client)
     wire [23:0] p_rgb;
     wire        p_de, p_hs, p_vs;
@@ -1654,6 +1699,7 @@ module top #(
         .v_rdy(v_rdy), .v_wdf_data(v_wdf_data), .v_wdf_mask(v_wdf_mask), .v_wdf_wren(v_wdf_wren),
         .v_rd_data(c_rd_data), .v_rd_data_valid(v_rd_valid), .v_urgent(v_urgent),
         .vclk(sys_clk), .pix(pix_color), .px(pix_x), .py(pix_y), .v60(v60),
+        .tv_hc(av_hc), .tv_tl(av_tl), .tv_v60(av_v60), .tv_il(av_il), .tv_fo(av_fo), .tv_fg(av_fg), .tv_on(av_on), .tv_ga(av_ga),
         .clk(pix_clk), .ce(pce), .hact(m_hact), .vact(m_vact), .xact0(m_xact0), .yact0(m_yact0),
         .rgb_in(o_rgb), .de_in(o_de), .hs_in(o_hs), .vs_in(o_vs), .cx_in(o_cx), .cy_in(o_cy),
         .rgb(p_rgb), .de(p_de), .hs(p_hs), .vs(p_vs), .cx(p_cx), .cy(p_cy)
@@ -1806,6 +1852,9 @@ module top #(
     assign LED_CASE1n = !led1n;
     assign LED_CASE2n = !led2n;
     assign LED_CASE3n = 1'b0;
+
+    // U33 (MultiCore T195): the board's three buttons, debounced 20 ms, into ultimate_sys (ITU buttons, the C64 reset)
+    ui_buttons ubtn (.clk(cpu_clk), .tick_1ms(ult_t1k), .pin_n(UI_BUTTON), .btn(ui_btn));
 endmodule
 
 // Asynchronous assert, synchronous release.

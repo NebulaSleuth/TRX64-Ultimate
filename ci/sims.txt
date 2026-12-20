@@ -9,16 +9,22 @@
 #  redip (equiv)     run_equiv2.sh / run_equiv8.sh / run_trx.sh of designs/c64_basic/sim/redip compare
 #                    with the original reDIP, taken with `git show` from a pinned commit (no shallow clone)
 1|trx_io|120|sh designs/c64_basic/sim/trx_io/run.sh
+# U29: the POT path (trx_io's registers, pot_pins, pot_port, trx_sid's counter) with a modelled 1351 per port; six mutants must fail
+1|pot|300|sh designs/c64_basic/sim/pot/run.sh
 1|cart_unit|300|sh designs/c64_basic/sim/cart_unit/run.sh
 1|dcache|900|sh designs/c64_basic/sim/dcache/run.sh
 1|ring_f4|300|sh designs/c64_basic/sim/ring/run_f4.sh
 1|ring_trace|300|sh designs/c64_basic/sim/ring/run_trace.sh
 1|keyboard|600|ci/sim_iv.sh tb_keyboard.v
+# U26: c64_protopad.v against the Protopad guide's two routines, the scan, compatibility and joystick mode; three mutants must fail
+1|protopad|300|sh designs/c64_basic/sim/protopad/run.sh
 1|rvmul|900|sh designs/c64_basic/sim/rvmul/run.sh
 2|app_i2c|600|ci/sim_iv.sh tb_app_i2c.v
 1|bling|600|ci/sim_iv.sh tb_bling.v
 1|bling_io|600|ci/sim_iv.sh tb_bling_io.v
 1|case_leds|600|ci/sim_iv.sh tb_case_leds.v
+# U33 (MultiCore T195): the board buttons' debounce (20 ms both ways) and their wiring in top.v, ultimate_sys.vhd, pins.xdc
+1|ui_buttons|300|sh designs/c64_basic/sim/ui_buttons/run.sh
 1|mig_arb|600|ci/sim_iv.sh tb_mig_arb.v designs/c64_basic/ddr2_port.v designs/c64_basic/sim/mig_ui_model.v
 1|reu_map|600|ci/sim_iv.sh tb_reu_map.v designs/c64_basic/reu_ddr_map.v designs/c64_basic/ddr2_port.v designs/c64_basic/sim/mig_ui_model.v
 1|udp_audio|300|ci/sim_iv.sh tb_udp_audio.v
@@ -37,10 +43,15 @@
 # U16: vic_scaler on hdmi_timing, every HDMI row at every scale (21 runs + 3 controls); the timing per row; the mode request path,
 # the synthesizer bytes and the scale register; the TMDS bit repeater; the freeze text's geometry per row and scale
 1|scaler|2400|JOBS=3 sh designs/c64_basic/sim/scaler/run.sh
+# U23: av_out, the analogue picture on the A/V port, in each System Mode: sync widths and period, RGB and Y/C levels, burst, composite, halt
+1|avout|1200|sh designs/c64_basic/sim/avout/run.sh
 1|hdmi_timing|900|ci/sim_iv.sh tb_hdmi_timing.v
 1|mode_req|1800|ci/sim_iv.sh tb_mode_req.v && ci/sim_iv.sh tb_mode_req.v -DPHASE_I2C && ci/sim_iv.sh tb_mode_req.v -DPHASE_SCALE
 1|tmds_rep|300|ci/sim_iv.sh tb_tmds_rep.v
-1|text_geom|1800|JOBS=3 sh designs/c64_basic/sim/text/run.sh
+# U30: hdmi_enc's audio sample packets, the IEC 60958 channel-status block exactly 192 frames (one B flag); the old wrap must fail
+1|hdmi_iec|120|sh designs/c64_basic/sim/hdmi_iec/run.sh
+# text_geom runs three simulations itself: 1661 s four-up, then over 1800 s (run 46520344448); alone from now (2400 s, ci/sims.sh SOLO_TIMEOUT)
+1|text_geom|2400|JOBS=3 sh designs/c64_basic/sim/text/run.sh
 1|sock_audio|600|ci/sim_iv.sh tb_sock_audio.v
 2|steal|1800|cd designs/c64_basic/sim/steal && JOBS=3 sh build.sh && cd build/run && ../tb_steal run
 2|reu|1800|cd designs/c64_basic/sim/reu && JOBS=3 sh build.sh && cd build/run && ../tb_reu run
