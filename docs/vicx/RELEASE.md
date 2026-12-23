@@ -1,6 +1,6 @@
 # Building and releasing the VIC-X core
 
-The core is "C64 with VIC-X" (id `c64vicx`, tile `VICX`): TRX64 Ultimate's `c64_basic` with VIC-X v1, as a large
+The core is "C64 with VIC-X" (id `c64vicx`, tile `VICX`): TRX64 Ultimate's `c64_basic` with VIC-X v2.0 (0.1.x: v1), as a large
 MultiCore bundle (`.cor`) for the Commodore 64 Ultimate (XC7A50T). This file is the recipe; what was measured is in
 `trx64u-50t-trial.md` and in `builds/<variant>/`.
 
@@ -9,17 +9,18 @@ MultiCore bundle (`.cor`) for the Commodore 64 Ultimate (XC7A50T). This file is 
 | Branch | Holds |
 |---|---|
 | `main` | upstream TRX64 Ultimate, the commit the fork started from |
-| `c64vicx` | the common base: everything of the port, the recipe, this file |
-| `eth` | `c64vicx` + `vicx.env` for the Ethernet variant + its build reports |
-| `wifi` | `c64vicx` + `vicx.env` for the WiFi variant + its build reports |
+| `c64vicx` | the core: everything of the port, the recipe, this file, `vicx.env` and the build reports |
+| `eth`, `wifi` | the two variants of 0.1.x, which end at 0.1.4 |
 
-Only one network fits next to VIC-X on this FPGA. `eth` and `wifi` differ in two lines of `vicx.env`
-(`VICX_VARIANT`, and `wifi` or `eth` in `VICX_CUT`) and in `docs/vicx/builds/`. A fix goes to `c64vicx` and is merged
-into both; nothing but those two lines and the reports is ever committed on a variant branch alone.
+Up to 0.1.4 only one network fitted next to VIC-X on this FPGA, and `eth` and `wifi` were `c64vicx` with two
+other lines in `vicx.env`. Since 0.2.0 one build has both (`VICX_VARIANT=both`): VIC-X draws its two layers with
+one fetch and decode engine (`VICX_SHARED=1`, VIC-X's `hdl/README.md`), which freed the room. `vicx.env` also
+says which VIC-X the build is: `VICX_FEAT2=160` is VIC-X v2.0 (the maths unit and the no-badlines bit) with
+`VICX_SPR=128` sprites in the table and `VICX_SPRLINE=16` on a line.
 
 ## One command
 
-On the variant's branch, from Git Bash:
+On `c64vicx`, from Git Bash:
 
     VIVADO='<Vivado installation>\bin\vivado.bat' tools/vicx_release.sh --reports
 
@@ -41,8 +42,8 @@ and the size and SHA-256 of every part.
 
 1. **Bitstream**: `designs/c64_basic/run_vivado.sh <dir> TRX_SID=... TRX_CUT="..."` with the values of `vicx.env` and a
    cache folder per variant (`.cache/<variant>`; two builds into one cache at the same time lose both). `build.tcl` runs
-   one placement and, if timing misses, up to two more with other directives from the same checkpoint and keeps the
-   best. The release stops if the worst setup slack is negative or the build's cut list is not `vicx.env`'s.
+   one placement and, if timing misses, goes on with the next directive of `VICX_PASSES` from the same checkpoint,
+   and keeps the best. The release stops if the worst setup slack is negative or the build's cut list is not `vicx.env`'s.
    When all three miss, `designs/c64_basic/more_passes.tcl` goes on from the build's `opt.dcp` with other placement
    directives (its head says how to start it; several runs can draw at the same time, each with its own list). Give
    its bitstream to `tools/vicx_release.sh --bit`: the script reads the cut list from the log of the build the run
@@ -73,7 +74,7 @@ older application with the descriptor compiled in; there the name could not be c
 
 ## Keeping in step with upstream
 
-- Merge `upstream/main` into `c64vicx`, then `c64vicx` into `eth` and `wifi`.
+- Merge `upstream/main` into `c64vicx`.
 - The fork's changes to upstream files are few: `cores/icepi/c64_top.v`, `c64_turbo.v`, `c64_bus_arbiter.v`, three Kawari files,
   `designs/c64_basic/top.v`, `c64_core.v`, `vic_scaler.v`, `build.tcl` (the cut list), and for the identity
   `software/trx64u/pack_cor.sh` (about ten lines: the three names from the environment, the descriptor's copy).

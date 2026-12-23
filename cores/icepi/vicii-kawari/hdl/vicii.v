@@ -137,6 +137,9 @@ module vicii
            // VIC-X: with pix_color: border pixel, pixel drawn from $D021, and the first clock of each pixel
            output pix_border,
            output pix_bg,
+           // VIC-X v2 (X8): no badline condition; character and bitmap pixels drawn as $D021 background
+           input vx_nobadl,
+           input vx_hidegfx,
            output pix_ce,
            // $D000-$D02F as a read returns them, without side effects
            output [383:0] sb_regs,
@@ -507,7 +510,7 @@ begin
 `else
             allow_bad_lines == `TRUE
 `endif
-               && raster_line >= 48 && raster_line < 248)
+               && raster_line >= 48 && raster_line < 248 && !vx_nobadl)
             badline = `TRUE;
 
 `ifdef HIRES_MODES
@@ -1319,6 +1322,7 @@ pixel_sequencer vic_pixel_sequencer(
                     .pixel_color1(pixel_color1),
                     .pixel_border1(pixel_border1),
                     .pixel_bg1(pixel_bg1),
+                    .vx_hidegfx(vx_hidegfx),
 `ifdef HIRES_MODES
                     .hires_sprite_active(hires_sprite_active),
 `endif

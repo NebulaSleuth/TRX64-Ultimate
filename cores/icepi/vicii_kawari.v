@@ -110,6 +110,8 @@ module vicii_kawari #(
   output [8:0] pix_y,
   output pix_border,   // VIC-X: see vicii.v
   output pix_bg,
+  input  vx_nobadl,    // VIC-X v2 (X8): no badline condition; the graphics drawn as $D021 background
+  input  vx_hidegfx,
   output pix_ce,
   // $D000-$D02F as a read returns them, without side effects (state bus)
   output [383:0] sb_regs,
@@ -292,6 +294,8 @@ vicii vic_inst (
   .pix_y(pix_y),
   .pix_border(pix_border),
   .pix_bg(pix_bg),
+  .vx_nobadl(vx_nobadl),
+  .vx_hidegfx(vx_hidegfx),
   .pix_ce(pix_ce),
   .sb_regs(sb_regs),
   .snap_ok(snap_ok)

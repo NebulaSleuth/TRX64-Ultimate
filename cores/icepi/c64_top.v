@@ -27,6 +27,10 @@ module c64_top #(
   parameter VICX_VRAM_BITS = 17,        // VIC-X: log2 of the VRAM bytes; below 17 block RAM inside the block, at 17 the DDR2 (vxm_*)
   parameter VICX_FEAT = 31,             // VIC-X: CAP_FEAT (1 tiles, 2 bitmaps, 4 sprites, 8 DMA engine, 16 XRAM windows)
   parameter VICX_BLIT = 223,
+  parameter VICX_FEAT2 = 0,             // VIC-X: CAP_FEAT2, the v2 features
+  parameter VICX_SHARED = 0,            // VIC-X: 1 = both layers from the shared engine
+  parameter VICX_SPR = 64,              // VIC-X: sprite table entries (64 or 128) and sprites a line (16 or 32)
+  parameter VICX_SPRLINE = 16,
   parameter VICX_INFLIGHT = 2,          // VIC-X: DDR2 reads in flight at most (vicx_mem.v)             // VIC-X: CAP_BLIT, the blitter's optional operations
   parameter SYS_CLK_FREQUENCY = 31_527_777,
   parameter TMDS_CLK_FREQUENCY = 27_588_750
@@ -446,6 +450,7 @@ wire  [7:0] fw_d;
 wire        vic_irq;
 wire        vic_irq_ii;
 wire        vic_pix_border, vic_pix_bg, vic_pix_ce;
+wire        vx_nobadl, vx_hidegfx;      // VIC-X v2 (X8): no badlines on this line, the VIC-II's graphics as background
 wire        vic_aec;
 wire        vic_ba;
 wire        vic_ras;
@@ -518,6 +523,8 @@ vicii_kawari #(
   .pix_y               (vic_pix_y),
   .pix_border          (vic_pix_border),
   .pix_bg              (vic_pix_bg),
+  .vx_nobadl           (vx_nobadl),
+  .vx_hidegfx          (vx_hidegfx),
   .pix_ce              (vic_pix_ce),
   .sb_regs             (sb_vic),
   .snap_ok             (sb_vic_snap_ok)
@@ -788,7 +795,7 @@ assign {vxc_req_tgl, vxc_we, vxc_addr, vxc_wdata, vxc_be} = 0;
 wire  [7:0] vx_xram_mb = (reu_present && reu_size >= 3'd3) ? (8'd1 << (reu_size - 3'd3)) : 8'd0;
 `ifdef TRX_VICX
 vicx_c64 #(.VRAM_BITS(VICX_VRAM_BITS), .EXT(VICX_VRAM_BITS >= 17 ? 1 : 0), .FEAT(VICX_VRAM_BITS >= 17 ? VICX_FEAT : (VICX_FEAT & 7)),
-           .BLIT(VICX_VRAM_BITS >= 17 ? VICX_BLIT : 0)) vicx_0 (
+           .BLIT(VICX_VRAM_BITS >= 17 ? VICX_BLIT : 0), .FEAT2(VICX_FEAT2), .LSHARED(VICX_SHARED), .SPR(VICX_SPR), .SPRLINE(VICX_SPRLINE)) vicx_0 (
   .clk(clk), .reset(cpu_reset),
   .vic_cs(vx_cs), .cpu_addr(vx_addr), .cpu_din(vx_wdata), .cpu_wr(vx_wr), .cpu_rd(vx_rd),
   .claim(vx_claim), .cpu_dout(vx_dout), .irq(vx_irq),
@@ -796,13 +803,14 @@ vicx_c64 #(.VRAM_BITS(VICX_VRAM_BITS), .EXT(VICX_VRAM_BITS >= 17 ? 1 : 0), .FEAT
   .stock_rgb(VX_STOCK),
   .frame_start(vx_frame), .line_start(vx_line), .vic_idx(vic_pix_color), .pix_ce(vic_pix_ce), .raster_y(vic_pix_y),
   .vic_bg(vic_pix_bg), .vic_win(vx_win), .vic_border(vic_pix_border),
-  .rgb_out(vx_pix_rgb), .lay_late(),
+  .rgb_out(vx_pix_rgb), .lay_late(), .vic_nobadl(vx_nobadl), .vic_hidegfx(vx_hidegfx),
   .vx_req(vxp_req), .vx_we(vxp_we), .vx_addr(vxp_addr), .vx_din(vxp_din), .vx_be(vxp_be),
   .vx_ack(vxp_ack), .vx_rdata(vxp_rdata), .vx_rvalid(vxp_rvalid), .vx_miss(), .port_rdy(vx_port_rdy),
   .bus_addr(cpu_addr), .win_hit(vx_win_hit), .win_addr(vx_win_addr)
 );
 `else
 assign {vx_claim, vx_dout, vx_irq, vx_halt, vx_win_hit, vx_win_addr} = 0;
+assign {vx_nobadl, vx_hidegfx} = 2'b00;
 assign vx_port_rdy = 2'b11;
 assign vx_pix_rgb = 24'h000000;
 `endif
