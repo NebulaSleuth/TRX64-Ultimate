@@ -7,7 +7,7 @@ R="$(cd "$(dirname "$0")/../../.." && pwd -W 2>/dev/null || pwd)"
 W="${1:-$R/.cache/sim_vicx_mem}"
 X=${XBIN:-'C:\AMDDesignTools\2026.2\Vivado\bin'}
 mkdir -p "$W"; cd "$W"
-cmd //c "$X\xvhdl.bat -2008 $R/cores/vicx/vicx_layer.vhd $R/cores/vicx/vicx_sprites.vhd $R/cores/vicx/vicx.vhd $R/cores/vicx/vicx_c64.vhd" > xvhdl.out 2>&1 || { grep ERROR xvhdl.out; exit 1; }
+cmd //c "$X\xvhdl.bat -2008 $R/cores/vicx/vicx_layer.vhd $R/cores/vicx/vicx_layers.vhd $R/cores/vicx/vicx_sprites.vhd $R/cores/vicx/vicx.vhd $R/cores/vicx/vicx_c64.vhd" > xvhdl.out 2>&1 || { grep ERROR xvhdl.out; exit 1; }
 cmd //c "$X\xvlog.bat -sv $R/cores/vicx/vicx_mem.v $R/designs/c64_basic/vicx_ddr.v $R/designs/c64_basic/vicx_c64ram.v $R/designs/c64_basic/sim/tb_vicx_mem.v" > xvlog.out 2>&1 || { grep ERROR xvlog.out; exit 1; }
 cmd //c "$X\xelab.bat tb_vicx_mem -s tb_vicx_mem -timescale 1ns/1ps" > xelab.out 2>&1 || { grep ERROR xelab.out | head; exit 1; }
 cmd //c "$X\xsim.bat tb_vicx_mem -runall" > xsim.out 2>&1 || true

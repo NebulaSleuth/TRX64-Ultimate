@@ -1,0 +1,15 @@
+name=C64 with VIC-X
+id=c64vicx
+variant=eth
+version=0.1.4-eth
+bitstream_commit=187ed6b8
+application_commit=c56f647a
+vicx_commit=fcd7ff7
+sid=redip2
+cut=engine streams sampler overlay cartmodels wifi dbgslim sockaud drvdbg avout
+slice_luts=29898
+block_ram_tiles=71
+worst_setup_slack_ns=0.004
+bundle=c64vicx-eth-0.1.4-up042.cor
+bundle_sha256=ebc6172af29f196feca01860801d637191fb7af571d9d6437939fc704865a775
+bitstream_sha256=7f2ca0eb4a0aae0db75fd31847a99779c26ad862f72c62b23091722179e596eb

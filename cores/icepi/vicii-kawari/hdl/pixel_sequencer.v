@@ -54,6 +54,7 @@ module pixel_sequencer(
            // VIC-X: with pixel_color1, the pixel is the border / was drawn from $D021 (b0c, no sprite over it)
            output reg pixel_border1,
            output reg pixel_bg1,
+           input vx_hidegfx,          // VIC-X v2 (X8): character and bitmap pixels are $D021 background
 `ifdef HIRES_MODES
            // Added to let low res sprites 'shine through' to hires sequencer.
            // Easy hack to get sprites on hires modes (with limitations). This
@@ -259,6 +260,8 @@ begin
             is_background_pixel0 <= !pixels_shifting[7];
         end
         pixels_shifting = {pixels_shifting[6:0], 1'b0};
+        if (vx_hidegfx)
+            is_background_pixel0 <= 1'b1;
     end
 
     if (dot_rising[3]) begin
@@ -318,6 +321,10 @@ begin
                 `MODE_INV_EXTENDED_BG_COLOR_STANDARD_BITMAP:
                     pixel_color1 = `BLACK;
             endcase
+            if (vx_hidegfx) begin
+                pixel_color1 = b0c_d2;
+                pixel_bg1 = 1'b1;
+            end
 
             // sprites overwrite pixels
             // The comparisons of background pixel and sprite pixels must be

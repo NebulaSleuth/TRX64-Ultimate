@@ -25,11 +25,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 env_get() { sed -n "s/^$1=//p" "$ROOT/vicx.env" | tr -d '\r'; }
 VARIANT="$(env_get VICX_VARIANT)"; VERSION="$(env_get VICX_VERSION)"; ID="$(env_get VICX_ID)"; NAME="$(env_get VICX_NAME)"
 SHORT="$(env_get VICX_SHORT)"; VXC="$(env_get VICX_COMMIT)"; SID="$(env_get VICX_SID)"; CUT="$(env_get VICX_CUT)"
-for v in VARIANT VERSION ID NAME SHORT VXC SID CUT; do eval "[ -n \"\$$v\" ]" || { echo "vicx.env: a setting is missing ($v)" >&2; exit 1; }; done
+FEAT2="$(env_get VICX_FEAT2)"; SHARED="$(env_get VICX_SHARED)"; SPR="$(env_get VICX_SPR)"; SPRLINE="$(env_get VICX_SPRLINE)"; PASSES="$(env_get VICX_PASSES)"
+for v in VARIANT VERSION ID NAME SHORT VXC SID CUT FEAT2 SHARED SPR SPRLINE; do eval "[ -n \"\$$v\" ]" || { echo "vicx.env: a setting is missing ($v)" >&2; exit 1; }; done
 case " $CUT " in
     *" wifi "*) [ "$VARIANT" = eth ]  || { echo "vicx.env: VICX_CUT holds wifi, so VICX_VARIANT has to be eth" >&2; exit 1; } ;;
     *" eth "*)  [ "$VARIANT" = wifi ] || { echo "vicx.env: VICX_CUT holds eth, so VICX_VARIANT has to be wifi" >&2; exit 1; } ;;
-    *) echo "vicx.env: VICX_CUT holds neither wifi nor eth" >&2; exit 1 ;;
+    *)          [ "$VARIANT" = both ] || { echo "vicx.env: VICX_CUT holds neither wifi nor eth, so VICX_VARIANT has to be both" >&2; exit 1; } ;;
 esac
 IMAGE="${VICX_IMAGE:-ghcr.io/jondalar/trx64u-build@sha256:706a976b56de400970d5af3bac9358d063c1d87defe6a3630d3ed26c5bae0c08}"
 DOCKER="${DOCKER:-docker}"
@@ -53,8 +54,9 @@ D="$ROOT/designs/c64_basic"
 # ---- 1. the bitstream
 if [ -z "$BIT" ]; then
     rootw="$ROOT"; command -v cygpath >/dev/null 2>&1 && rootw="$(cygpath -m "$ROOT")"
-    echo ">>> bitstream: $BDIR, TRX_SID=$SID TRX_CUT=\"$CUT\""
-    sh "$D/run_vivado.sh" "$BDIR" "TRX_SID=$SID" "TRX_CUT=$CUT" "TRX_CACHE=${TRX_CACHE:-$rootw/.cache/$VARIANT}"
+    echo ">>> bitstream: $BDIR, TRX_SID=$SID TRX_CUT=\"$CUT\", CAP_FEAT2 $FEAT2, shared layers $SHARED, sprites $SPR/$SPRLINE"
+    sh "$D/run_vivado.sh" "$BDIR" "TRX_SID=$SID" "TRX_CUT=$CUT" "TRX_VICX_FEAT2=$FEAT2" "TRX_VICX_SHARED=$SHARED" \
+        "TRX_VICX_SPR=$SPR" "TRX_VICX_SPRLINE=$SPRLINE" "TRX_PASSES=$PASSES" "TRX_CACHE=${TRX_CACHE:-$rootw/.cache/$VARIANT}"
     BIT="$D/$BDIR/c64_basic.bit"
     [ -n "$BITC" ] || BITC="$HEAD8"
 fi
@@ -74,6 +76,9 @@ if [ -f "$LOG" ]; then
     fi
     got="$(sed -n 's/^=== VIC-X build: cut {\(.*\)}.*/\1/p' "${SRCLOG:-$LOG}" | tr -d '\r' | head -1)"
     [ "$got" = "$CUT" ] || { echo "$LOG was built with the cut list \"$got\", vicx.env says \"$CUT\"" >&2; exit 1; }
+    got="$(sed -n 's/^=== VIC-X: \(CAP_FEAT2 .*\)/\1/p' "${SRCLOG:-$LOG}" | tr -d '\r' | head -1)"
+    want="CAP_FEAT2 $FEAT2, shared layer engine $SHARED, sprites $SPR/$SPRLINE"
+    [ "$got" = "$want" ] || { echo "$LOG was built with \"$got\", vicx.env says \"$want\"" >&2; exit 1; }
     WNS="$(sed -n 's/^=== kept: .*(WNS \(.*\) ns).*/\1/p' "$LOG" | tr -d '\r' | tail -1)"
     [ -n "$WNS" ] || WNS="$(sed -n 's/^=== impl pass 1 .*: WNS \(.*\) ns.*/\1/p' "$LOG" | tr -d '\r' | tail -1)"
     case "$WNS" in ''|-*) echo "the build's worst setup slack is '$WNS' ns: no release from a build that misses timing" >&2; exit 1 ;; esac

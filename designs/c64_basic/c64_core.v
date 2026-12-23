@@ -29,6 +29,10 @@ module c64_core #(
     parameter        VICX_VRAM_BITS = 17,
     parameter        VICX_FEAT = 31,            // VIC-X: CAP_FEAT and CAP_BLIT (c64_top.v)
     parameter        VICX_BLIT = 223,
+    parameter        VICX_FEAT2 = 0,
+    parameter        VICX_SHARED = 0,
+    parameter        VICX_SPR = 64,
+    parameter        VICX_SPRLINE = 16,
     parameter        VICX_INFLIGHT = 2,       // VIC-X: log2 of its VRAM bytes (block RAM)
     parameter        SLOT_EN = 1,               // the real expansion port (slot_port.v); 0: idle
     parameter [22:0] TURBO_HOLD = 23'h400000    // T29: 2^22 PHI2 cycles at normal speed after a reset
@@ -575,7 +579,7 @@ module c64_core #(
     c64_top #(
         .C1541_EXTERNAL_ROM(0),
         .C1541(0),                          // the app's drive is outside (iec_bus.v)
-        .TURBO_HOLD(TURBO_HOLD), .VICX_VRAM_BITS(VICX_VRAM_BITS), .VICX_FEAT(VICX_FEAT), .VICX_BLIT(VICX_BLIT), .VICX_INFLIGHT(VICX_INFLIGHT),
+        .TURBO_HOLD(TURBO_HOLD), .VICX_VRAM_BITS(VICX_VRAM_BITS), .VICX_FEAT(VICX_FEAT), .VICX_BLIT(VICX_BLIT), .VICX_FEAT2(VICX_FEAT2), .VICX_SHARED(VICX_SHARED), .VICX_SPR(VICX_SPR), .VICX_SPRLINE(VICX_SPRLINE), .VICX_INFLIGHT(VICX_INFLIGHT),
         .SYS_CLK_FREQUENCY(31_527_778),
         .TMDS_CLK_FREQUENCY(27_586_806)
     ) c64 (

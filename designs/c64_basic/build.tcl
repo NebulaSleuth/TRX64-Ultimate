@@ -2,6 +2,8 @@
 # Non-project build of c64_basic. Run through tools/vivado.sh or CI.
 # TRX_PART picks the part (T53: xc7a100tfgg484-1 for the Ultimate 64 Elite II);
 # TRX_BUILD the output directory, so builds for two parts do not overwrite each other.
+# TRX_PASSES the place_design directives to try, in order, until one meets timing (default: ExtraTimingOpt
+# AltSpreadLogic_high ExtraNetDelay_high); TRX_SYNTHONLY stops after synthesis and its utilisation reports.
 set part xc7a50tfgg484-1
 if {[info exists ::env(TRX_PART)] && $::env(TRX_PART) ne ""} { set part $::env(TRX_PART) }
 set bdir build
@@ -62,6 +64,18 @@ set vx_inflight 2
 if {[info exists ::env(TRX_VICX_INFLIGHT)] && $::env(TRX_VICX_INFLIGHT) ne ""} { set vx_inflight $::env(TRX_VICX_INFLIGHT) }
 if {[info exists ::env(TRX_VICX_BLIT)] && $::env(TRX_VICX_BLIT) ne ""} { set vx_blit $::env(TRX_VICX_BLIT) }
 if {[info exists ::env(TRX_VICX_FEAT)] && $::env(TRX_VICX_FEAT) ne ""} { set vx_feat $::env(TRX_VICX_FEAT) }
+# TRX_VICX_FEAT2: CAP_FEAT2 (default 0; 160 = VIC-X v2.0: the maths unit, bit 5, and no badlines, bit 7, which needs the hook in
+# the VIC-II, vicii.v vx_nobadl and vx_hidegfx); TRX_VICX_SHARED 1: both layers from the shared engine (vicx_layers.vhd);
+# TRX_VICX_SPR / TRX_VICX_SPRLINE: sprites in the table (64 or 128) and on a line (16 or 32)
+set vx_feat2 0
+set vx_shared 0
+if {[info exists ::env(TRX_VICX_FEAT2)] && $::env(TRX_VICX_FEAT2) ne ""} { set vx_feat2 $::env(TRX_VICX_FEAT2) }
+if {[info exists ::env(TRX_VICX_SHARED)] && $::env(TRX_VICX_SHARED) ne ""} { set vx_shared $::env(TRX_VICX_SHARED) }
+set vx_spr 64
+set vx_sprline 16
+if {[info exists ::env(TRX_VICX_SPR)] && $::env(TRX_VICX_SPR) ne ""} { set vx_spr $::env(TRX_VICX_SPR) }
+if {[info exists ::env(TRX_VICX_SPRLINE)] && $::env(TRX_VICX_SPRLINE) ne ""} { set vx_sprline $::env(TRX_VICX_SPRLINE) }
+puts "=== VIC-X: CAP_FEAT2 $vx_feat2, shared layer engine $vx_shared, sprites $vx_spr/$vx_sprline"
 if {$vx_vram >= 17 && "engine" ni $cut} { error "VIC-X VRAM in the DDR2 needs TRX_CUT to hold engine (they share the engine client of mig_arb)" }
 file copy -force {*}[glob $trxsid/mem/*.mem] .
 
@@ -103,7 +117,7 @@ set core_read {
     $kawari/comp_sync.v $kawari/bus_access.v $kawari/border.v $kawari/addressgen_spartan.v $kawari/vicii.v ]
 
   # VIC-X (cores/vicx: the block of VIC-X main, and the wrapper c64_top.v instantiates)
-  read_vhdl -vhdl2008 -library work [list $vicx/vicx_layer.vhd $vicx/vicx_sprites.vhd $vicx/vicx.vhd $vicx/vicx_c64.vhd]
+  read_vhdl -vhdl2008 -library work [list $vicx/vicx_layer.vhd $vicx/vicx_layers.vhd $vicx/vicx_sprites.vhd $vicx/vicx.vhd $vicx/vicx_c64.vhd]
   read_verilog $vicx/vicx_mem.v
   read_verilog c64_core.v c64_mem.v cart_slot.v slot_port.v [cutf dbg [cutf dbgslim trx_dbg.v stubs/trx_dbg_slim.v] stubs/trx_dbg_stub.v]
   read_xdc -mode out_of_context c64_core_ooc.xdc
@@ -112,7 +126,7 @@ set core_files [concat [trx_tree $core] [trx_tree $vicx] [glob stubs/*.v] [trx_t
 # SID: reDIP, 8 SIDs, by default (T25.4). TRX_SID=redip2 in the environment builds the
 # two-SID reDIP (c64_top.v `ifdef SID_REDIP), TRX_SID=1 the T25.1 engine of cores/trx_sid
 # (Alex, 2026-10-02: it did not fit next to T20/T21/T28).
-set core_synth [list -include_dirs [list $core $kawari $core/c64_redip_sid/reDIP-SID/gateware] -generic VICX_VRAM_BITS=$vx_vram -generic VICX_FEAT=$vx_feat -generic VICX_BLIT=$vx_blit -generic VICX_INFLIGHT=$vx_inflight]
+set core_synth [list -include_dirs [list $core $kawari $core/c64_redip_sid/reDIP-SID/gateware] -generic VICX_VRAM_BITS=$vx_vram -generic VICX_FEAT=$vx_feat -generic VICX_BLIT=$vx_blit -generic VICX_FEAT2=$vx_feat2 -generic VICX_SHARED=$vx_shared -generic VICX_SPR=$vx_spr -generic VICX_SPRLINE=$vx_sprline -generic VICX_INFLIGHT=$vx_inflight]
 # the cut list is part of what the core is made of: a define (unused by the sources) carries it into the cached checkpoint's key
 lappend core_synth -verilog_define VICX_CUT_[join [lsort $cut] _]=1
 # VIC-X is in (cores/icepi/c64_top.v `ifdef TRX_VICX; the Verilator benches build that file without it)
@@ -265,6 +279,7 @@ synth_design -top top -part $part -generic FPGA_TYPE=$fpga_type {*}$top_defs
 read_checkpoint -cell c64 $core_dcp
 report_utilization -file $bdir/utilization_synth.rpt
 report_utilization -hierarchical -hierarchical_depth 8 -file $bdir/utilization_hier_synth.rpt
+if {[info exists ::env(TRX_SYNTHONLY)]} { puts "=== synthesis only (TRX_SYNTHONLY)"; exit }
 opt_design
 # T29 (spec 12.10): the CPU core and the engine's slow-access state run on clk2x, but what the
 # CPU is waiting on (RDY: VIC BA, pause, REU DMA, the cartridge's wait) is a function of clk-domain
@@ -313,8 +328,10 @@ proc impl_pass {place_dir} {
 # or does not place gets further passes with directives that spread logic / pessimise net
 # delay, from the same post-opt checkpoint, until one meets timing; the best routed one is
 # kept (docs/architecture-reset-2026-10-05.md). No pass placed = the build fails.
-set wns [impl_pass ExtraTimingOpt]
-puts "=== impl pass 1 (ExtraTimingOpt): WNS $wns ns"
+set passes {ExtraTimingOpt AltSpreadLogic_high ExtraNetDelay_high}
+if {[info exists ::env(TRX_PASSES)] && $::env(TRX_PASSES) ne ""} { set passes $::env(TRX_PASSES) }
+set wns [impl_pass [lindex $passes 0]]
+puts "=== impl pass 1 ([lindex $passes 0]): WNS $wns ns"
 if {$wns < 0} {
   set best $wns
   set best_dcp ""
@@ -322,7 +339,7 @@ if {$wns < 0} {
     write_checkpoint -force $bdir/routed_pass1.dcp
     set best_dcp $bdir/routed_pass1.dcp
   }
-  foreach dir {AltSpreadLogic_high ExtraNetDelay_high} {
+  foreach dir [lrange $passes 1 end] {
     open_checkpoint $bdir/opt.dcp
     set w [impl_pass $dir]
     puts "=== impl pass ($dir): WNS $w ns"

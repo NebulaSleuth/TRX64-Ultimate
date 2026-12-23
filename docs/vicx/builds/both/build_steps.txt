@@ -1,0 +1,10 @@
+=== VIC-X build: cut {engine streams sampler overlay sockaud drvdbg avout}
+=== VIC-X: CAP_FEAT2 160, shared layer engine 1, sprites 128/16
+=== SID: reDIP
+=== ooc c64_core: synthesized into .cache/both/ooc_c64_core_6c41480fb29e0288.dcp
+=== ip gt_hdmi: built into .cache/both/ip_gt_hdmi_55705e991647e985
+=== JTAG debug: off (TRX_FEATURES without jtag)
+=== T29: cpu_rdy paths to clk2x timed with two clk2x periods
+=== impl pass 1 (AltSpreadLogic_medium): WNS 0.043 ns
+=== bitstream: build_vx_both/c64_basic.bit
+=== done
