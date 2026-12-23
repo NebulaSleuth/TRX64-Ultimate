@@ -24,7 +24,7 @@ trace= vicx= suffix= gflags=-GTURBO_HOLD=${TURBO_HOLD:-5000}
 for a in "$@"; do
   case $a in
     --trace) trace=1; suffix=${suffix}_trace ;;
-    --vicx) vicx=1; gflags="$gflags -GVICX_VRAM_BITS=14"; suffix=${suffix}_vicx ;;
+    --vicx) vicx=1; gflags="$gflags -GVICX_VRAM_BITS=14 -GVICX_FEAT2=${VX_FEAT2:-160} -GVICX_SHARED=${VX_SHARED:-1} -GVICX_SPR=128"; suffix=${suffix}_vicx ;;
     --6526) gflags="$gflags -GC64_FLAGS=16\'b0001000100111110"; suffix=${suffix}_6526 ;;
     *) echo "unknown option $a"; exit 1 ;;
   esac
@@ -41,10 +41,12 @@ ghdl synth --std=08 -fsynopsys --out=verilog $C/c64_c1541/iecdrv_via6522.vhd \
 if [ -n "$vicx" ]; then
   # generics as c64_top sets them below 128 KB; the Verilog instance passes parameters, so the module gets (unused) ones
   # (ghdl into a file, then sed: in a pipe the script would go on after a ghdl that failed)
-  ghdl synth --std=08 -gVRAM_BITS=14 -gEXT=0 -gFEAT=7 -gBLIT=0 --out=verilog $root/cores/vicx/vicx_layer.vhd \
+  # (the release's VIC-X: CAP_FEAT2 160 and the shared layer engine, as vicx.env has them; VX_FEAT2 and VX_SHARED choose others)
+  ghdl synth --std=08 -frelaxed -gVRAM_BITS=14 -gEXT=0 -gFEAT=7 -gBLIT=0 -gFEAT2=${VX_FEAT2:-160} -gLSHARED=${VX_SHARED:-1} \
+    -gSPR=128 -gSPRLINE=16 --out=verilog $root/cores/vicx/vicx_layer.vhd $root/cores/vicx/vicx_layers.vhd \
     $root/cores/vicx/vicx_sprites.vhd $root/cores/vicx/vicx.vhd $root/cores/vicx/vicx_c64.vhd \
     -e vicx_c64 > "$out/gen/vicx_c64.ghdl.v" 2> "$out/gen/vicx_c64.log"
-  sed 's/^module vicx_c64$/module vicx_c64 #(parameter VRAM_BITS = 14, EXT = 0, FEAT = 7, BLIT = 0)/' \
+  sed 's/^module vicx_c64$/module vicx_c64 #(parameter VRAM_BITS = 14, EXT = 0, FEAT = 7, BLIT = 0, FEAT2 = 0, LSHARED = 0, SPR = 128, SPRLINE = 16)/' \
     "$out/gen/vicx_c64.ghdl.v" > "$out/gen/vicx_c64.v"
 fi
 # T65 is not used (CPU_MODEL 1) and has a signal called "break": an empty shell
