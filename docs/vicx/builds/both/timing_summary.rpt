@@ -1,0 +1,108 @@
+| Design Timing Summary
+| ---------------------
+------------------------------------------------------------------------------------------------
+
+    WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WHS(ns)      THS(ns)  THS Failing Endpoints  THS Total Endpoints     WPWS(ns)     TPWS(ns)  TPWS Failing Endpoints  TPWS Total Endpoints  
+    -------      -------  ---------------------  -------------------      -------      -------  ---------------------  -------------------     --------     --------  ----------------------  --------------------  
+      0.043        0.000                      0                70458        0.016        0.000                      0                70458        0.000        0.000                       0                 30430  
+
+
+All user specified timing constraints are met.
+
+
+------------------------------------------------------------------------------------------------
+| Clock Summary
+| -------------
+------------------------------------------------------------------------------------------------
+
+Clock                                                                        Waveform(ns)         Period(ns)      Frequency(MHz)
+-----                                                                        ------------         ----------      --------------
+gtp/core/inst/gt_hdmi_init_i/gt_hdmi_i/gt0_gt_hdmi_i/gtpe2_i/RXOUTCLKFABRIC  {0.000 3.333}        6.667           149.993         
+gtp/core/inst/gt_hdmi_init_i/gt_hdmi_i/gt0_gt_hdmi_i/gtpe2_i/TXOUTCLK        {0.000 6.667}        13.334          74.996          
+  pfb                                                                        {0.000 6.667}        13.334          74.996          
+  pix_mmcm                                                                   {0.000 3.333}        6.667           149.993         
+gtp/core/inst/gt_hdmi_init_i/gt_hdmi_i/gt0_gt_hdmi_i/gtpe2_i/TXOUTCLKFABRIC  {0.000 3.333}        6.667           149.993         
+gtp/core/inst/gt_hdmi_init_i/gt_hdmi_i/gt1_gt_hdmi_i/gtpe2_i/RXOUTCLKFABRIC  {0.000 3.333}        6.667           149.993         
+gtp/core/inst/gt_hdmi_init_i/gt_hdmi_i/gt1_gt_hdmi_i/gtpe2_i/TXOUTCLK        {0.000 6.667}        13.334          74.996          
+gtp/core/inst/gt_hdmi_init_i/gt_hdmi_i/gt1_gt_hdmi_i/gtpe2_i/TXOUTCLKFABRIC  {0.000 3.333}        6.667           149.993         
+gtp/core/inst/gt_hdmi_init_i/gt_hdmi_i/gt2_gt_hdmi_i/gtpe2_i/RXOUTCLKFABRIC  {0.000 3.333}        6.667           149.993         
+gtp/core/inst/gt_hdmi_init_i/gt_hdmi_i/gt2_gt_hdmi_i/gtpe2_i/TXOUTCLK        {0.000 6.667}        13.334          74.996          
+gtp/core/inst/gt_hdmi_init_i/gt_hdmi_i/gt2_gt_hdmi_i/gtpe2_i/TXOUTCLKFABRIC  {0.000 3.333}        6.667           149.993         
+gtp/core/inst/gt_hdmi_init_i/gt_hdmi_i/gt3_gt_hdmi_i/gtpe2_i/RXOUTCLKFABRIC  {0.000 3.333}        6.667           149.993         
+gtp/core/inst/gt_hdmi_init_i/gt_hdmi_i/gt3_gt_hdmi_i/gtpe2_i/TXOUTCLK        {0.000 6.667}        13.334          74.996          
+gtp/core/inst/gt_hdmi_init_i/gt_hdmi_i/gt3_gt_hdmi_i/gtpe2_i/TXOUTCLKFABRIC  {0.000 3.333}        6.667           149.993         
+hdmi_refclk                                                                  {0.000 3.293}        6.585           151.860         
+rmii_clock                                                                   {0.000 10.000}       20.000          50.000          
+  clk200_mmcm                                                                {0.000 2.500}        5.000           200.000         
+    pll_300                                                                  {0.000 1.667}        3.333           300.000         
+    pll_75                                                                   {0.000 6.667}        13.333          75.000          
+    pll_fb                                                                   {0.000 2.500}        5.000           200.000         
+  cpu_mmcm                                                                   {0.000 5.000}        10.000          100.000         
+  fb                                                                         {0.000 10.000}       20.000          50.000          
+  fb1                                                                        {0.000 30.000}       60.000          16.667          
+  fb3                                                                        {0.000 10.000}       20.000          50.000          
+  mclk_mmcm                                                                  {0.000 40.687}       81.375          12.289          
+  ref24_pll                                                                  {0.000 20.833}       41.667          24.000          
+  sid2x_mmcm                                                                 {0.000 7.930}        15.859          63.056          
+  sys_mmcm                                                                   {0.000 15.859}       31.718          31.528          
+    fb2                                                                      {0.000 15.859}       31.718          31.528          
+    ref_mmcm                                                                 {0.000 13.195}       26.389          37.894          
+ulpi_clock                                                                   {0.000 8.250}        16.500          60.606          
+
+
+------------------------------------------------------------------------------------------------
+| Intra Clock Table
+| -----------------
+------------------------------------------------------------------------------------------------
+
+Clock                                                                      WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WHS(ns)      THS(ns)  THS Failing Endpoints  THS Total Endpoints     WPWS(ns)     TPWS(ns)  TPWS Failing Endpoints  TPWS Total Endpoints  
+-----                                                                      -------      -------  ---------------------  -------------------      -------      -------  ---------------------  -------------------     --------     --------  ----------------------  --------------------  
+gtp/core/inst/gt_hdmi_init_i/gt_hdmi_i/gt0_gt_hdmi_i/gtpe2_i/TXOUTCLK        9.939        0.000                      0                   80        0.106        0.000                      0                   80        3.667        0.000                       0                    75  
+  pfb                                                                                                                                                                                                                   11.179        0.000                       0                     3  
+  pix_mmcm                                                                   0.156        0.000                      0                 4842        0.044        0.000                      0                 4842        2.353        0.000                       0                  2383  
+hdmi_refclk                                                                  4.999        0.000                      0                    7        0.215        0.000                      0                    7        2.312        0.000                       0                    12  
+rmii_clock                                                                   1.409        0.000                      0                 2320        0.086        0.000                      0                 2320        7.000        0.000                       0                  1147  
+  clk200_mmcm                                                                                                                                                                                                            0.264        0.000                       0                     4  
+    pll_300                                                                                                                                                                                                              1.178        0.000                       0                    82  
+    pll_75                                                                   1.422        0.000                      0                 6041        0.043        0.000                      0                 6041        5.417        0.000                       0                  2649  
+    pll_fb                                                                                                                                                                                                               3.751        0.000                       0                     2  
+  cpu_mmcm                                                                   0.076        0.000                      0                17087        0.048        0.000                      0                17087        0.000        0.000                       0                  6627  
+  fb                                                                                                                                                                                                                    18.751        0.000                       0                     2  
+  fb1                                                                                                                                                                                                                   40.000        0.000                       0                     2  
+  fb3                                                                                                                                                                                                                   18.751        0.000                       0                     2  
+  mclk_mmcm                                                                 70.106        0.000                      0                  592        0.122        0.000                      0                  592       40.187        0.000                       0                   311  
+  ref24_pll                                                                                                                                                                                                             39.511        0.000                       0                     4  
+  sid2x_mmcm                                                                 0.043        0.000                      0                 1079        0.106        0.000                      0                 1079        7.430        0.000                       0                   445  
+  sys_mmcm                                                                   0.852        0.000                      0                36328        0.016        0.000                      0                36328       10.859        0.000                       0                 16102  
+    fb2                                                                                                                                                                                                                 30.469        0.000                       0                     2  
+    ref_mmcm                                                                                                                                                                                                            24.234        0.000                       0                     4  
+ulpi_clock                                                                   3.005        0.000                      0                 1268        0.099        0.000                      0                 1268        7.000        0.000                       0                   572  
+
+
+------------------------------------------------------------------------------------------------
+| Inter Clock Table
+| -----------------
+------------------------------------------------------------------------------------------------
+
+From Clock                                                             To Clock                                                                   WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WHS(ns)      THS(ns)  THS Failing Endpoints  THS Total Endpoints  
+----------                                                             --------                                                                   -------      -------  ---------------------  -------------------      -------      -------  ---------------------  -------------------  
+pix_mmcm                                                               gtp/core/inst/gt_hdmi_init_i/gt_hdmi_i/gt0_gt_hdmi_i/gtpe2_i/TXOUTCLK        3.561        0.000                      0                   64        0.163        0.000                      0                   64  
+sys_mmcm                                                               sid2x_mmcm                                                                   0.393        0.000                      0                 1012        0.114        0.000                      0                 1012  
+sid2x_mmcm                                                             sys_mmcm                                                                     0.230        0.000                      0                 2368        0.074        0.000                      0                 2368  
+
+
+------------------------------------------------------------------------------------------------
+| Other Path Groups Table
+| -----------------------
+------------------------------------------------------------------------------------------------
+
+Path Group         From Clock         To Clock               WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WHS(ns)      THS(ns)  THS Failing Endpoints  THS Total Endpoints  
+----------         ----------         --------               -------      -------  ---------------------  -------------------      -------      -------  ---------------------  -------------------  
+**async_default**  cpu_mmcm           cpu_mmcm                 1.150        0.000                      0                  122        0.662        0.000                      0                  122  
+**async_default**  mclk_mmcm          mclk_mmcm               74.722        0.000                      0                   52        1.191        0.000                      0                   52  
+**async_default**  rmii_clock         rmii_clock              13.774        0.000                      0                   43        0.793        0.000                      0                   43  
+**async_default**  sys_mmcm           sys_mmcm                20.724        0.000                      0                   46        1.951        0.000                      0                   46  
+**async_default**  ulpi_clock         ulpi_clock              11.328        0.000                      0                    4        1.035        0.000                      0                    4  
+
+
+------------------------------------------------------------------------------------------------

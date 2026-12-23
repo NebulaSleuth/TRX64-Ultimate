@@ -1,0 +1,15 @@
+name=C64 with VIC-X
+id=c64vicx
+variant=both
+version=0.2.0-both
+bitstream_commit=27aa26dc
+application_commit=2a4c8e80
+vicx_commit=d374521
+sid=redip2
+cut=engine streams sampler overlay sockaud drvdbg avout
+slice_luts=29867
+block_ram_tiles=75
+worst_setup_slack_ns=0.043
+bundle=c64vicx-both.cor
+bundle_sha256=beb8e2494a01070d1a8bec78b274029ae5d54ba9558822c9d25f3934e4d0fc4b
+bitstream_sha256=875888f47e5109813b54302b91bbf95fdb273863afe12ac400ac2d0dc7975ab6
