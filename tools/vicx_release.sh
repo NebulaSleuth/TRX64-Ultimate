@@ -25,7 +25,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 env_get() { sed -n "s/^$1=//p" "$ROOT/vicx.env" | tr -d '\r'; }
 VARIANT="$(env_get VICX_VARIANT)"; VERSION="$(env_get VICX_VERSION)"; ID="$(env_get VICX_ID)"; NAME="$(env_get VICX_NAME)"
 SHORT="$(env_get VICX_SHORT)"; VXC="$(env_get VICX_COMMIT)"; SID="$(env_get VICX_SID)"; CUT="$(env_get VICX_CUT)"
-FEAT2="$(env_get VICX_FEAT2)"; SHARED="$(env_get VICX_SHARED)"; SPR="$(env_get VICX_SPR)"; SPRLINE="$(env_get VICX_SPRLINE)"; PASSES="$(env_get VICX_PASSES)"
+FEAT="$(env_get VICX_FEAT)"; FEAT="${FEAT:-31}"; FEAT2="$(env_get VICX_FEAT2)"; SHARED="$(env_get VICX_SHARED)"; SPR="$(env_get VICX_SPR)"; SPRLINE="$(env_get VICX_SPRLINE)"; PASSES="$(env_get VICX_PASSES)"
 for v in VARIANT VERSION ID NAME SHORT VXC SID CUT FEAT2 SHARED SPR SPRLINE; do eval "[ -n \"\$$v\" ]" || { echo "vicx.env: a setting is missing ($v)" >&2; exit 1; }; done
 case " $CUT " in
     *" wifi "*) [ "$VARIANT" = eth ]  || { echo "vicx.env: VICX_CUT holds wifi, so VICX_VARIANT has to be eth" >&2; exit 1; } ;;
@@ -54,8 +54,8 @@ D="$ROOT/designs/c64_basic"
 # ---- 1. the bitstream
 if [ -z "$BIT" ]; then
     rootw="$ROOT"; command -v cygpath >/dev/null 2>&1 && rootw="$(cygpath -m "$ROOT")"
-    echo ">>> bitstream: $BDIR, TRX_SID=$SID TRX_CUT=\"$CUT\", CAP_FEAT2 $FEAT2, shared layers $SHARED, sprites $SPR/$SPRLINE"
-    sh "$D/run_vivado.sh" "$BDIR" "TRX_SID=$SID" "TRX_CUT=$CUT" "TRX_VICX_FEAT2=$FEAT2" "TRX_VICX_SHARED=$SHARED" \
+    echo ">>> bitstream: $BDIR, TRX_SID=$SID TRX_CUT=\"$CUT\", CAP_FEAT $FEAT, CAP_FEAT2 $FEAT2, shared layers $SHARED, sprites $SPR/$SPRLINE"
+    sh "$D/run_vivado.sh" "$BDIR" "TRX_SID=$SID" "TRX_CUT=$CUT" "TRX_VICX_FEAT=$FEAT" "TRX_VICX_FEAT2=$FEAT2" "TRX_VICX_SHARED=$SHARED" \
         "TRX_VICX_SPR=$SPR" "TRX_VICX_SPRLINE=$SPRLINE" "TRX_PASSES=$PASSES" "TRX_CACHE=${TRX_CACHE:-$rootw/.cache/$VARIANT}"
     BIT="$D/$BDIR/c64_basic.bit"
     [ -n "$BITC" ] || BITC="$HEAD8"
